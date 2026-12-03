@@ -1,0 +1,47 @@
+{
+  "name": "ai-review-manager",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "AI Review Manager – AI-Powered Review-to-Action Platform",
+  "scripts": {
+    "dev": "vite",
+    "dev:client": "vite",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:fullstack": "concurrently -k -n API,WEB -c blue,magenta \"npm.cmd run dev:server\" \"npm.cmd run dev:client\"",
+    "build": "vite build",
+    "build:fullstack": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist-server/server/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@supabase/supabase-js": "^2.49.1",
+    "clsx": "^2.1.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.2.0",
+    "recharts": "^2.15.1",
+    "tailwind-merge": "^3.0.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
