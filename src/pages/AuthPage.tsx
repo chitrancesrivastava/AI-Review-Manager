@@ -1,23 +1,140 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Lock, Mail, Sparkles, User } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { getSupabaseClient, isClientSupabaseConfigured } from '../lib/supabaseClient';
+import { cleanText, isValidEmail, validatePasswordStrength } from '../../shared/validation';
 
-export function AuthPage() {
+export function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 'signup' }) {
   const navigate = useNavigate();
-  const { loginAsDemo, loginWithSupabase, pushToast } = useWorkspace();
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [searchParams] = useSearchParams();
+  const { authUser, loginAsDemo, loginWithSupabase, pushToast } = useWorkspace();
+  const [mode, setMode] = useState<'login' | 'signup'>(
+    searchParams.get('mode') === 'signup' ? 'signup' : initialMode
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const supabaseEnabled = isClientSupabaseConfigured();
   const isUnconfirmedError = Boolean(error && /email not confirmed/i.test(error));
+
+  const LOGIN_RATE_KEY = 'arm_login_rate_v1';
+  const [lockRemainingSec, setLockRemainingSec] = useState<number>(() => {
+    try {
+      const raw = sessionStorage.getItem(LOGIN_RATE_KEY);
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw) as { lockedUntil?: number };
+      return parsed.lockedUntil && parsed.lockedUntil > Date.now()
+        ? Math.ceil((parsed.lockedUntil - Date.now()) / 1000)
+        : 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  useEffect(() => {
+    if (lockRemainingSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockRemainingSec]);
+
+  const recordFailedAttempt = () => {
+    try {
+      const raw = sessionStorage.getItem(LOGIN_RATE_KEY);
+      const prev = raw ? (JSON.parse(raw) as { count?: number }) : {};
+      const nextCount = (prev.count || 0) + 1;
+      if (nextCount >= 5) {
+        const multiplier = Math.min(4, nextCount - 4);
+        const cooldownMs = 30_000 * multiplier;
+        const lockedUntil = Date.now() + cooldownMs;
+        sessionStorage.setItem(LOGIN_RATE_KEY, JSON.stringify({ count: nextCount, lockedUntil }));
+        setLockRemainingSec(Math.ceil(cooldownMs / 1000));
+      } else {
+        sessionStorage.setItem(LOGIN_RATE_KEY, JSON.stringify({ count: nextCount }));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const clearLoginRateLimit = () => {
+    try {
+      sessionStorage.removeItem(LOGIN_RATE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setLockRemainingSec(0);
+  };
+
+  useEffect(() => {
+    const paramMode = searchParams.get('mode');
+    if (paramMode === 'signup' || paramMode === 'login') {
+      setMode(paramMode);
+    } else {
+      setMode(initialMode);
+    }
+  }, [initialMode, searchParams]);
+
+  useEffect(() => {
+    if (authUser?.mode === 'supabase') {
+      navigate('/app/dashboard', { replace: true });
+    }
+  }, [authUser, navigate]);
+
+  useEffect(() => {
+    const search = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const oauthErr =
+      search.get('error_description') ||
+      hash.get('error_description') ||
+      search.get('error') ||
+      hash.get('error');
+    if (oauthErr) {
+      setError(decodeURIComponent(oauthErr.replace(/\+/g, ' ')));
+    }
+  }, []);
+
+  const handleGoogleAuth = async () => {
+    setError(null);
+    setInfoMsg(null);
+    const sb = getSupabaseClient();
+    if (!sb) {
+      setError(
+        'Supabase credentials (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) are missing in .env.'
+      );
+      return;
+    }
+
+    setGoogleBusy(true);
+    try {
+      const { error: oauthErr } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/app/dashboard`,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+      if (oauthErr) throw oauthErr;
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Google sign-in failed';
+      setError(
+        /provider is not enabled|unsupported provider/i.test(raw)
+          ? 'Google sign-in is not enabled yet in Supabase. Enable Google under Supabase Dashboard → Authentication → Providers → Google.'
+          : raw
+      );
+      setGoogleBusy(false);
+    }
+  };
 
   const handleResendConfirmation = async () => {
     const sb = getSupabaseClient();
@@ -50,24 +167,50 @@ export function AuthPage() {
     e.preventDefault();
     setError(null);
     setInfoMsg(null);
+
+    if (lockRemainingSec > 0) {
+      setError(`Too many failed attempts. Please wait ${lockRemainingSec}s before trying again.`);
+      return;
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Please enter a valid work email address.');
+      return;
+    }
+
+    if (mode === 'signup') {
+      const cleanedName = cleanText(name, 120);
+      if (cleanedName.length < 2) {
+        setError('Please enter an owner or business name (at least 2 characters).');
+        return;
+      }
+      const pwCheck = validatePasswordStrength(password);
+      if (!pwCheck.valid) {
+        setError(pwCheck.error || 'Password does not meet security requirements.');
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       const sb = getSupabaseClient();
       if (!sb) {
         throw new Error(
-          'Supabase credentials (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) are missing in .env.'
+          'Authentication service is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
         );
       }
 
       if (mode === 'signup') {
+        const safeName = cleanText(name, 120) || trimmedEmail.split('@')[0];
         const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
-          email: email.trim(),
+          email: trimmedEmail,
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/auth`,
             data: {
-              full_name: name.trim() || email.split('@')[0],
-              business_name: name.trim() || `${email.split('@')[0]}'s Business`,
+              full_name: safeName,
+              business_name: safeName,
             },
           },
         });
@@ -79,12 +222,13 @@ export function AuthPage() {
           pushToast({
             type: 'info',
             title: 'Confirm your email',
-            description: 'Supabase sent a verification link to your email.',
+            description: 'A verification link has been sent to your email.',
           });
           setBusy(false);
           return;
         }
-        loginWithSupabase(email.trim(), name.trim() || email.split('@')[0]);
+        clearLoginRateLimit();
+        loginWithSupabase(trimmedEmail, safeName);
         pushToast({
           type: 'success',
           title: 'Account created in Supabase',
@@ -92,23 +236,28 @@ export function AuthPage() {
         });
       } else {
         const { data: signInData, error: signInErr } = await sb.auth.signInWithPassword({
-          email: email.trim(),
+          email: trimmedEmail,
           password,
         });
-        if (signInErr) throw signInErr;
+        if (signInErr) {
+          recordFailedAttempt();
+          throw signInErr;
+        }
+        clearLoginRateLimit();
         const displayName =
           (signInData.user?.user_metadata?.full_name as string) ||
-          email.split('@')[0];
-        loginWithSupabase(email.trim(), displayName);
+          trimmedEmail.split('@')[0];
+        loginWithSupabase(trimmedEmail, displayName);
         pushToast({
           type: 'success',
           title: 'Signed in with Supabase',
-          description: `Loaded workspace for ${email.trim()}.`,
+          description: `Loaded workspace for ${trimmedEmail}.`,
         });
       }
       navigate('/app/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      const msg = err instanceof Error ? err.message : 'Authentication failed';
+      setError(/invalid login credentials/i.test(msg) ? 'Invalid email or password.' : msg);
     } finally {
       setBusy(false);
     }
@@ -289,30 +438,77 @@ export function AuthPage() {
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={mode === 'signup' ? 8 : 6}
+                  maxLength={128}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full rounded-xl border border-[#DCECE8] bg-[#F8FCFB] py-2.5 pl-10 pr-3 text-sm focus:border-[#0D9488] focus:bg-white focus:outline-none"
-                  placeholder="Minimum 6 characters"
+                  placeholder={
+                    mode === 'signup'
+                      ? 'Min 8 chars with A-Z, a-z, and 0-9'
+                      : 'Enter your password'
+                  }
                 />
               </div>
             </div>
 
             <button
               type="submit"
-              disabled={busy || !supabaseEnabled}
+              disabled={busy || googleBusy || !supabaseEnabled || lockRemainingSec > 0}
               className="saas-btn-primary w-full py-3 rounded-xl text-sm"
             >
-              {busy
-                ? 'Authenticating...'
-                : mode === 'login'
-                  ? 'Sign In with Supabase'
-                  : 'Create Production Account'}
+              {lockRemainingSec > 0
+                ? `Locked (${lockRemainingSec}s)`
+                : busy
+                  ? 'Authenticating...'
+                  : mode === 'login'
+                    ? 'Sign In with Supabase'
+                    : 'Create Production Account'}
               <ArrowRight size={15} />
             </button>
           </form>
 
-          <div className="relative flex items-center py-1">
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-grow border-t border-[#DCECE8]" />
+            <span className="mx-3 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+              {mode === 'signup' ? 'Or sign up with' : 'Or sign in with'}
+            </span>
+            <div className="flex-grow border-t border-[#DCECE8]" />
+          </div>
+
+          <button
+            type="button"
+            disabled={busy || googleBusy || !supabaseEnabled}
+            onClick={() => void handleGoogleAuth()}
+            className="saas-btn-secondary w-full py-2.5 rounded-xl text-sm font-semibold text-[#0F172A] border-[#DCECE8] hover:border-[#0D9488]"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            {googleBusy
+              ? 'Redirecting to Google...'
+              : mode === 'signup'
+                ? 'Sign up with Google'
+                : 'Sign in with Google'}
+          </button>
+
+          <div className="relative flex items-center py-0.5">
             <div className="flex-grow border-t border-[#DCECE8]" />
             <span className="mx-3 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
               Separate Offline Preview

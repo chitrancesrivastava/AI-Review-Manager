@@ -14,10 +14,6 @@ import type {
 
 let aiClient: GoogleGenAI | null = null;
 
-export function resetGeminiClient(): void {
-  aiClient = null;
-}
-
 function getClient(): GoogleGenAI | null {
   if (!isGeminiConfigured()) return null;
   if (!aiClient) {
@@ -251,7 +247,12 @@ Requirements:
 
     return { analysis, usedLiveGemini: true };
   } catch (error) {
-    console.error('Gemini analyzeReview failed, falling back to deterministic analyzer:', error);
+    if (!config.isProduction) {
+      console.error(
+        'Gemini analyzeReview fallback:',
+        error instanceof Error ? error.message : 'Unknown error'
+      );
+    }
     return { analysis: fallbackAnalyzeReview(review), usedLiveGemini: false };
   }
 }
@@ -343,7 +344,12 @@ STRICT SAFETY & STYLE RULES:
 
     return { reply: text, languageUsed: targetLanguage, usedLiveGemini: true };
   } catch (error) {
-    console.error('Gemini generateReply failed, using fallback:', error);
+    if (!config.isProduction) {
+      console.error(
+        'Gemini generateReply fallback:',
+        error instanceof Error ? error.message : 'Unknown error'
+      );
+    }
     return {
       reply: fallbackGenerateReply(review, business, targetLanguage),
       languageUsed: targetLanguage,
@@ -502,7 +508,12 @@ Return structured JSON with:
       usedLiveGemini: true,
     };
   } catch (error) {
-    console.error('Gemini weekly report generation failed:', error);
+    if (!config.isProduction) {
+      console.error(
+        'Gemini weekly report fallback:',
+        error instanceof Error ? error.message : 'Unknown error'
+      );
+    }
     return {
       report: {
         weekLabel: `Summary (${weekStart} → ${weekEnd})`,

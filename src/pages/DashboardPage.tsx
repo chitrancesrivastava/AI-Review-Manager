@@ -22,6 +22,10 @@ import {
   Filter,
   Info,
   MessageSquare,
+  Mic,
+  PenLine,
+  QrCode,
+  ScanLine,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -535,6 +539,53 @@ export function DashboardPage() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
+        </div>
+      </div>
+
+      {/* QR Voice Reviews Summary Strip */}
+      <div className="saas-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E6F6F3] text-[#0D9488]">
+            <QrCode size={21} />
+          </div>
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-[#0F172A]">
+              QR Voice Review System
+            </h2>
+            <p className="text-xs text-[#5A706B]">
+              Private multilingual voice &amp; text feedback collected via storefront QR codes
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-1.5 text-xs">
+            <ScanLine size={14} className="text-[#0D9488]" />
+            <strong className="text-[#0F172A] tabular-nums">
+              {(data?.qrCampaigns || []).reduce((s, c) => s + (c.scanCount || 0), 0)}
+            </strong>
+            <span className="text-[#5A706B]">QR Scans</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs">
+            <Mic size={14} className="text-sky-600" />
+            <strong className="text-[#0F172A] tabular-nums">
+              {(data?.qrSubmissions || []).filter((s) => s.feedbackType === 'voice').length}
+            </strong>
+            <span className="text-[#5A706B]">Voice</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs">
+            <PenLine size={14} className="text-amber-600" />
+            <strong className="text-[#0F172A] tabular-nums">
+              {(data?.qrSubmissions || []).filter((s) => s.feedbackType === 'written').length}
+            </strong>
+            <span className="text-[#5A706B]">Written</span>
+          </div>
+          <button
+            onClick={() => navigate('/app/qr-voice')}
+            className="saas-btn-primary text-xs px-3.5 py-2"
+          >
+            Open QR Voice Studio
+          </button>
         </div>
       </div>
 

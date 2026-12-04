@@ -6,6 +6,9 @@ import type {
   DashboardSummary,
   DetectedLanguage,
   GoogleConnectionStatus,
+  QrCampaign,
+  QrFeedbackType,
+  QrVoiceSubmission,
   ReviewAnalysis,
   RiskLevel,
   SentimentType,
@@ -19,6 +22,8 @@ import {
   incomingSyncBatch,
   initialDemoBusiness,
   initialDemoLocations,
+  initialDemoQrCampaigns,
+  initialDemoQrSubmissions,
   initialDemoReports,
   initialDemoReviews,
   initialDemoSyncLogs,
@@ -33,6 +38,8 @@ export interface LocalWorkspaceState {
   tasks: ActionTask[];
   reports: WeeklyReport[];
   syncLogs: SyncLog[];
+  qrCampaigns: QrCampaign[];
+  qrSubmissions: QrVoiceSubmission[];
   syncCursor: number;
 }
 
@@ -379,6 +386,8 @@ function defaultState(): LocalWorkspaceState {
     tasks: structuredClone(initialDemoTasks),
     reports: structuredClone(initialDemoReports),
     syncLogs: structuredClone(initialDemoSyncLogs),
+    qrCampaigns: structuredClone(initialDemoQrCampaigns),
+    qrSubmissions: structuredClone(initialDemoQrSubmissions),
     syncCursor: 0,
   };
 }
@@ -391,7 +400,20 @@ function loadState(): LocalWorkspaceState {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
       return fresh;
     }
-    return JSON.parse(raw) as LocalWorkspaceState;
+    const parsed = JSON.parse(raw) as Partial<LocalWorkspaceState>;
+    const hydrated: LocalWorkspaceState = {
+      ...defaultState(),
+      ...parsed,
+      qrCampaigns:
+        Array.isArray(parsed.qrCampaigns) && parsed.qrCampaigns.length > 0
+          ? parsed.qrCampaigns
+          : structuredClone(initialDemoQrCampaigns),
+      qrSubmissions:
+        Array.isArray(parsed.qrSubmissions) && parsed.qrSubmissions.length > 0
+          ? parsed.qrSubmissions
+          : structuredClone(initialDemoQrSubmissions),
+    };
+    return hydrated;
   } catch {
     return defaultState();
   }
@@ -417,6 +439,8 @@ export const localEngine = {
       tasks: state.tasks,
       reports: state.reports,
       syncLogs: state.syncLogs,
+      qrCampaigns: state.qrCampaigns,
+      qrSubmissions: state.qrSubmissions,
       summary: computeSummary(state.reviews),
     };
   },
@@ -862,5 +886,160 @@ export const localEngine = {
     state.business = { ...state.business, ...patch };
     saveState(state);
     return { business: state.business };
+  },
+
+  async createQrCampaign(payload: {
+    campaignName: string;
+    locationId?: string;
+    googleReviewUrl: string;
+  }) {
+    await wait(200);
+    const state = loadState();
+    const loc = state.locations.find((l) => l.id === payload.locationId);
+    const baseSlug = `${state.business.businessName}-${payload.campaignName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 32);
+    const slug = `demo-${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const campaign: QrCampaign = {
+      id: `qr-${Date.now()}`,
+      businessId: state.business.id,
+      locationId: loc?.id,
+      locationTitle: loc?.locationTitle,
+      slug,
+      campaignName: payload.campaignName.trim(),
+      businessName: loc?.locationTitle || state.business.businessName,
+      businessType: state.business.businessType,
+      city: state.business.city,
+      googleReviewUrl: payload.googleReviewUrl.trim(),
+      scanCount: 0,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.qrCampaigns = [campaign, ...state.qrCampaigns];
+    saveState(state);
+    return { campaign };
+  },
+
+  async updateQrCampaign(id: string, patch: Partial<QrCampaign>) {
+    await wait(150);
+    const state = loadState();
+    let updated: QrCampaign | null = null;
+    state.qrCampaigns = state.qrCampaigns.map((c) => {
+      if (c.id !== id) return c;
+      updated = { ...c, ...patch, updatedAt: new Date().toISOString() };
+      return updated;
+    });
+    if (!updated) throw new Error('QR campaign not found');
+    saveState(state);
+    return { campaign: updated };
+  },
+
+  async deleteQrCampaign(id: string) {
+    await wait(150);
+    const state = loadState();
+    state.qrCampaigns = state.qrCampaigns.filter((c) => c.id !== id);
+    saveState(state);
+    return { ok: true };
+  },
+
+  async deleteQrSubmission(id: string) {
+    await wait(150);
+    const state = loadState();
+    state.qrSubmissions = state.qrSubmissions.filter((s) => s.id !== id);
+    saveState(state);
+    return { ok: true };
+  },
+
+  async getPublicQrCampaign(slug: string): Promise<QrCampaign | null> {
+    await wait(120);
+    const state = loadState();
+    return state.qrCampaigns.find((c) => c.slug === slug && c.isActive) || null;
+  },
+
+  async recordQrScan(slug: string) {
+    const state = loadState();
+    state.qrCampaigns = state.qrCampaigns.map((c) =>
+      c.slug === slug && c.isActive ? { ...c, scanCount: c.scanCount + 1 } : c
+    );
+    saveState(state);
+  },
+
+  async submitPublicQrFeedback(payload: {
+    campaign: QrCampaign;
+    feedbackType: QrFeedbackType;
+    originalLanguage: string;
+    transcription?: string;
+    feedbackText: string;
+    customerName?: string;
+    consentAccepted: boolean;
+  }): Promise<QrVoiceSubmission> {
+    await wait(250);
+    const state = loadState();
+    const created: QrVoiceSubmission = {
+      id: `qr-sub-${Date.now()}`,
+      businessId: payload.campaign.businessId,
+      campaignId: payload.campaign.id,
+      locationId: payload.campaign.locationId,
+      campaignName: payload.campaign.campaignName,
+      feedbackType: payload.feedbackType,
+      originalLanguage: payload.originalLanguage,
+      transcription: payload.transcription?.trim() || undefined,
+      feedbackText: payload.feedbackText.trim(),
+      customerName: payload.customerName?.trim() || undefined,
+      consentAccepted: payload.consentAccepted,
+      continuedToGoogle: false,
+      createdAt: new Date().toISOString(),
+    };
+    state.qrSubmissions = [created, ...state.qrSubmissions];
+    saveState(state);
+    return created;
+  },
+
+  async markQrContinuedToGoogle(submissionId: string) {
+    const state = loadState();
+    state.qrSubmissions = state.qrSubmissions.map((s) =>
+      s.id === submissionId ? { ...s, continuedToGoogle: true } : s
+    );
+    saveState(state);
+  },
+
+  async promoteQrSubmissionToReview(submissionId: string, rating = 5) {
+    const state = loadState();
+    const sub = state.qrSubmissions.find((s) => s.id === submissionId);
+    if (!sub) return null;
+    const extId = `qr-${sub.id}`;
+    const existing = state.reviews.find((r) => r.googleReviewId === extId);
+    if (existing) return existing;
+
+    const loc = state.locations.find((l) => l.id === sub.locationId);
+    const base: CustomerReview = {
+      id: `rev-${Date.now()}`,
+      businessId: sub.businessId,
+      locationId: sub.locationId || loc?.id || '',
+      locationTitle: loc?.locationTitle || sub.campaignName,
+      googleReviewId: extId,
+      reviewerName: sub.customerName || 'QR Customer',
+      rating: Math.min(5, Math.max(1, rating)),
+      comment: sub.feedbackText,
+      reviewCreatedAt: sub.createdAt,
+      sourceMode: 'demo',
+      ownerApproved: false,
+      replyStatus: 'pending',
+    };
+    const analysis = analyzeReviewLocal(base);
+    const { reply } = generateSafeReplyLocal({ ...base, analysis });
+    const enriched: CustomerReview = {
+      ...base,
+      analysis,
+      aiDraftReply: reply,
+      replyStatus: 'draft_ready',
+    };
+    state.reviews = [enriched, ...state.reviews];
+    saveState(state);
+    return enriched;
   },
 };

@@ -59,10 +59,6 @@ const DATA_FILE = path.join(DATA_DIR, 'workspace-store.json');
 
 let supabaseAdmin: SupabaseClient | null = null;
 
-export function resetSupabaseClient(): void {
-  supabaseAdmin = null;
-}
-
 function getSupabase(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
   if (!supabaseAdmin) {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api } from '../lib/api';
+import { cleanText, isValidEmail, validateBusinessSettingsInput } from '../../shared/validation';
 
 export function SettingsPage() {
   const {
@@ -89,9 +90,14 @@ export function SettingsPage() {
 
   const handleConfirmDemoOAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedEmail = demoGoogleEmail.trim();
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      pushToast({ type: 'error', title: 'Invalid email address' });
+      return;
+    }
     setConnecting(true);
     try {
-      await connectDemoGoogle(demoGoogleEmail.trim() || 'aarav.mehta@spicegarden.in');
+      await connectDemoGoogle(trimmedEmail || 'aarav.mehta@spicegarden.in');
       setOauthModalOpen(false);
     } finally {
       setConnecting(false);
@@ -136,12 +142,20 @@ export function SettingsPage() {
 
   const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newLocTitle.trim()) return;
+    const cleanTitle = cleanText(newLocTitle, 120);
+    if (cleanTitle.length < 2) {
+      pushToast({
+        type: 'error',
+        title: 'Invalid Location Name',
+        description: 'Location name must be at least 2 characters.',
+      });
+      return;
+    }
     try {
       await api.addDemoLocation({
-        locationTitle: newLocTitle.trim(),
-        address: newLocAddress.trim() || `${city || 'Bengaluru'}, India`,
-        primaryCategory: newLocCategory.trim() || businessType,
+        locationTitle: cleanTitle,
+        address: cleanText(newLocAddress, 240) || `${cleanText(city, 80) || 'Bengaluru'}, India`,
+        primaryCategory: cleanText(newLocCategory, 80) || businessType,
       });
       setNewLocTitle('');
       setNewLocAddress('');
@@ -165,12 +179,27 @@ export function SettingsPage() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const checked = validateBusinessSettingsInput({
+      businessName,
+      businessType,
+      city,
+      defaultReplyTone,
+      autoSyncIntervalMinutes,
+    });
+    if (!checked.valid) {
+      pushToast({
+        type: 'error',
+        title: 'Invalid Business Settings',
+        description: checked.error || 'Please review your settings fields.',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.updateSettings({
-        businessName,
+        businessName: cleanText(businessName, 140),
         businessType,
-        city,
+        city: cleanText(city, 100),
         defaultReplyTone,
         autoSyncEnabled,
         autoSyncIntervalMinutes,

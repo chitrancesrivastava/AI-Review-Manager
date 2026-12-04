@@ -7,6 +7,9 @@ import type {
   DashboardSummary,
   DetectedLanguage,
   GoogleConnectionStatus,
+  QrCampaign,
+  QrFeedbackType,
+  QrVoiceSubmission,
   ReviewAnalysis,
   RiskLevel,
   SyncLog,
@@ -24,6 +27,8 @@ export interface SupabaseWorkspaceBundle {
   tasks: ActionTask[];
   reports: WeeklyReport[];
   syncLogs: SyncLog[];
+  qrCampaigns: QrCampaign[];
+  qrSubmissions: QrVoiceSubmission[];
   summary: DashboardSummary;
   migrationNotice?: string;
 }
@@ -42,14 +47,22 @@ function formatSupabaseError(err: unknown, context: string): Error {
   const raw =
     err && typeof err === 'object' && 'message' in err
       ? String((err as { message: string }).message)
-      : String(err);
+      : '';
+
+  if (import.meta.env.DEV && raw) {
+    console.error(`[Supabase] ${context}:`, raw);
+  }
 
   if (/row-level security|permission denied|42501/i.test(raw)) {
-    return new Error(
-      `${context}: Blocked by Supabase RLS or missing policy. Run supabase/migrations/002_full_rls_and_connection_status.sql in your Supabase SQL Editor (or provide SUPABASE_SERVICE_ROLE_KEY on the server).`
-    );
+    return new Error(`${context}: Access denied for the current account.`);
   }
-  return new Error(`${context}: ${raw}`);
+  if (/duplicate key|23505/i.test(raw)) {
+    return new Error(`${context}: This record already exists.`);
+  }
+  if (/jwt|token|not authenticated|unauthorized/i.test(raw)) {
+    return new Error(`${context}: Please sign in again to continue.`);
+  }
+  return new Error(`${context}. Please try again.`);
 }
 
 export function computeProductionSummary(reviews: CustomerReview[]): DashboardSummary {
@@ -275,13 +288,15 @@ export const supabaseWorkspace = {
     const sb = requireClient();
     const business = await getOrCreateOwnerBusiness(sb);
 
-    const [locRes, revRes, taskRes, repRes, logRes, connRes] = await Promise.all([
+    const [locRes, revRes, taskRes, repRes, logRes, connRes, qrCampRes, qrSubRes] = await Promise.all([
       sb.from('business_locations').select('*').eq('business_id', business.id).order('created_at', { ascending: true }),
       sb.from('reviews').select('*').eq('business_id', business.id).order('review_created_at', { ascending: false }),
       sb.from('action_tasks').select('*').eq('business_id', business.id).order('created_at', { ascending: false }),
       sb.from('weekly_reports').select('*').eq('business_id', business.id).order('created_at', { ascending: false }),
       sb.from('sync_logs').select('*').eq('business_id', business.id).order('created_at', { ascending: false }).limit(20),
       sb.from('google_connection_statuses').select('*').eq('business_id', business.id).maybeSingle(),
+      sb.from('qr_campaigns').select('*').eq('business_id', business.id).order('created_at', { ascending: false }),
+      sb.from('qr_voice_submissions').select('*').eq('business_id', business.id).order('created_at', { ascending: false }),
     ]);
 
     if (locRes.error) throw formatSupabaseError(locRes.error, 'Failed to load locations');
@@ -400,6 +415,56 @@ export const supabaseWorkspace = {
       ],
     };
 
+    const qrMissing = Boolean(qrCampRes.error || qrSubRes.error);
+    const qrCampaigns: QrCampaign[] = qrCampRes.error
+      ? []
+      : (qrCampRes.data || []).map((c) => ({
+          id: c.id,
+          businessId: c.business_id,
+          locationId: c.location_id || undefined,
+          locationTitle: c.location_id ? locMap.get(c.location_id) : undefined,
+          slug: c.slug,
+          campaignName: c.campaign_name,
+          businessName: c.business_name,
+          businessType: c.business_type,
+          city: c.city || '',
+          googleReviewUrl: c.google_review_url,
+          scanCount: Number(c.scan_count || 0),
+          isActive: Boolean(c.is_active),
+          createdAt: c.created_at,
+          updatedAt: c.updated_at,
+        }));
+
+    const qrSubmissions: QrVoiceSubmission[] = qrSubRes.error
+      ? []
+      : (qrSubRes.data || []).map((s) => ({
+          id: s.id,
+          businessId: s.business_id,
+          campaignId: s.campaign_id,
+          locationId: s.location_id || undefined,
+          campaignName: s.campaign_name,
+          feedbackType: s.feedback_type,
+          originalLanguage: s.original_language,
+          transcription: s.transcription || undefined,
+          feedbackText: s.feedback_text,
+          customerName: s.customer_name || undefined,
+          consentAccepted: Boolean(s.consent_accepted),
+          continuedToGoogle: Boolean(s.continued_to_google),
+          createdAt: s.created_at,
+        }));
+
+    const notices: string[] = [];
+    if (connRes.error) {
+      notices.push(
+        'Run supabase/migrations/002_full_rls_and_connection_status.sql in your Supabase SQL Editor for full owner write policies.'
+      );
+    }
+    if (qrMissing) {
+      notices.push(
+        'Run supabase/migrations/003_qr_voice_reviews.sql in your Supabase SQL Editor to enable QR Voice Campaigns & Private Feedback storage.'
+      );
+    }
+
     return {
       business,
       connectionStatus,
@@ -408,10 +473,10 @@ export const supabaseWorkspace = {
       tasks,
       reports,
       syncLogs,
+      qrCampaigns,
+      qrSubmissions,
       summary: computeProductionSummary(reviews),
-      migrationNotice: connRes.error
-        ? 'Run supabase/migrations/002_full_rls_and_connection_status.sql in your Supabase SQL Editor to enable full owner write policies.'
-        : undefined,
+      migrationNotice: notices.length > 0 ? notices.join(' ') : undefined,
     };
   },
 
@@ -1002,5 +1067,212 @@ export const supabaseWorkspace = {
             createdAt: new Date().toISOString(),
           },
     };
+  },
+
+  async createQrCampaign(payload: {
+    campaignName: string;
+    locationId?: string;
+    googleReviewUrl: string;
+  }): Promise<{ campaign: QrCampaign }> {
+    const sb = requireClient();
+    const business = await getOrCreateOwnerBusiness(sb);
+    const { data: loc } = payload.locationId
+      ? await sb
+          .from('business_locations')
+          .select('id, location_title')
+          .eq('id', payload.locationId)
+          .maybeSingle()
+      : { data: null };
+
+    const slugBase = `${business.businessName}-${payload.campaignName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 32);
+    const slug = `${slugBase || 'review'}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const { data: row, error } = await sb
+      .from('qr_campaigns')
+      .insert({
+        business_id: business.id,
+        location_id: loc?.id || null,
+        slug,
+        campaign_name: payload.campaignName.trim(),
+        business_name: loc?.location_title || business.businessName,
+        business_type: business.businessType,
+        city: business.city || '',
+        google_review_url: payload.googleReviewUrl.trim(),
+        scan_count: 0,
+        is_active: true,
+      })
+      .select('*')
+      .single();
+
+    if (error || !row) throw formatSupabaseError(error, 'Failed to create QR campaign');
+    return {
+      campaign: {
+        id: row.id,
+        businessId: row.business_id,
+        locationId: row.location_id || undefined,
+        locationTitle: loc?.location_title,
+        slug: row.slug,
+        campaignName: row.campaign_name,
+        businessName: row.business_name,
+        businessType: row.business_type,
+        city: row.city || '',
+        googleReviewUrl: row.google_review_url,
+        scanCount: Number(row.scan_count || 0),
+        isActive: Boolean(row.is_active),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    };
+  },
+
+  async updateQrCampaign(id: string, patch: Partial<QrCampaign>): Promise<{ campaign: QrCampaign }> {
+    const sb = requireClient();
+    const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.campaignName !== undefined) updatePayload.campaign_name = patch.campaignName;
+    if (patch.googleReviewUrl !== undefined) updatePayload.google_review_url = patch.googleReviewUrl;
+    if (patch.isActive !== undefined) updatePayload.is_active = patch.isActive;
+    if (patch.businessName !== undefined) updatePayload.business_name = patch.businessName;
+
+    const { data: row, error } = await sb
+      .from('qr_campaigns')
+      .update(updatePayload)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error || !row) throw formatSupabaseError(error, 'Failed to update QR campaign');
+    return {
+      campaign: {
+        id: row.id,
+        businessId: row.business_id,
+        locationId: row.location_id || undefined,
+        slug: row.slug,
+        campaignName: row.campaign_name,
+        businessName: row.business_name,
+        businessType: row.business_type,
+        city: row.city || '',
+        googleReviewUrl: row.google_review_url,
+        scanCount: Number(row.scan_count || 0),
+        isActive: Boolean(row.is_active),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      },
+    };
+  },
+
+  async deleteQrCampaign(id: string): Promise<{ ok: boolean }> {
+    const sb = requireClient();
+    const { error } = await sb.from('qr_campaigns').delete().eq('id', id);
+    if (error) throw formatSupabaseError(error, 'Failed to delete QR campaign');
+    return { ok: true };
+  },
+
+  async deleteQrSubmission(id: string): Promise<{ ok: boolean }> {
+    const sb = requireClient();
+    const { error } = await sb.from('qr_voice_submissions').delete().eq('id', id);
+    if (error) throw formatSupabaseError(error, 'Failed to delete feedback submission');
+    return { ok: true };
+  },
+
+  async getPublicQrCampaign(slug: string): Promise<QrCampaign | null> {
+    const sb = requireClient();
+    const { data: row, error } = await sb
+      .from('qr_campaigns')
+      .select('*')
+      .eq('slug', slug)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (error || !row) return null;
+    return {
+      id: row.id,
+      businessId: row.business_id,
+      locationId: row.location_id || undefined,
+      slug: row.slug,
+      campaignName: row.campaign_name,
+      businessName: row.business_name,
+      businessType: row.business_type,
+      city: row.city || '',
+      googleReviewUrl: row.google_review_url,
+      scanCount: Number(row.scan_count || 0),
+      isActive: Boolean(row.is_active),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  },
+
+  async recordQrScan(slug: string): Promise<void> {
+    const sb = requireClient();
+    await sb.functions.invoke('qr-public', {
+      body: { action: 'scan', slug },
+    });
+  },
+
+  async submitPublicQrFeedback(payload: {
+    campaign: QrCampaign;
+    feedbackType: QrFeedbackType;
+    originalLanguage: string;
+    transcription?: string;
+    feedbackText: string;
+    customerName?: string;
+    consentAccepted: boolean;
+  }): Promise<QrVoiceSubmission> {
+    const sb = requireClient();
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    // Important: anon can INSERT but not SELECT other users' feedback, so avoid .select()
+    const { error } = await sb.from('qr_voice_submissions').insert({
+      id,
+      business_id: payload.campaign.businessId,
+      campaign_id: payload.campaign.id,
+      location_id: payload.campaign.locationId || null,
+      campaign_name: payload.campaign.campaignName,
+      feedback_type: payload.feedbackType,
+      original_language: payload.originalLanguage,
+      transcription: payload.transcription?.trim() || null,
+      feedback_text: payload.feedbackText.trim(),
+      customer_name: payload.customerName?.trim() || null,
+      consent_accepted: payload.consentAccepted,
+      continued_to_google: false,
+      created_at: now,
+    });
+
+    if (error) throw formatSupabaseError(error, 'Failed to submit customer feedback');
+
+    return {
+      id,
+      businessId: payload.campaign.businessId,
+      campaignId: payload.campaign.id,
+      locationId: payload.campaign.locationId,
+      campaignName: payload.campaign.campaignName,
+      feedbackType: payload.feedbackType,
+      originalLanguage: payload.originalLanguage,
+      transcription: payload.transcription?.trim() || undefined,
+      feedbackText: payload.feedbackText.trim(),
+      customerName: payload.customerName?.trim() || undefined,
+      consentAccepted: payload.consentAccepted,
+      continuedToGoogle: false,
+      createdAt: now,
+    };
+  },
+
+  async markQrContinuedToGoogle(submissionId: string): Promise<void> {
+    const sb = requireClient();
+    await sb.functions.invoke('qr-public', {
+      body: { action: 'continued', submissionId },
+    });
+  },
+
+  async promoteQrSubmissionToReview(submissionId: string, rating = 5): Promise<void> {
+    const sb = requireClient();
+    const { error } = await sb.functions.invoke('qr-public', {
+      body: { action: 'promote', submissionId, rating },
+    });
+    if (error) throw new Error(error.message || 'Failed to upload QR review');
   },
 };

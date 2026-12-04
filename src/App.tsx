@@ -11,6 +11,8 @@ import { ActionCenterPage } from './pages/ActionCenterPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { WeeklyReportsPage } from './pages/WeeklyReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { QrVoiceReviewsPage } from './pages/QrVoiceReviewsPage';
+import { CustomerQrReviewPage } from './pages/CustomerQrReviewPage';
 
 export default function App() {
   return (
@@ -19,6 +21,9 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/auth" element={<AuthPage />} />
+          <Route path="/login" element={<AuthPage initialMode="login" />} />
+          <Route path="/signup" element={<AuthPage initialMode="signup" />} />
+          <Route path="/qr/:slug" element={<CustomerQrReviewPage />} />
           <Route path="/app" element={<AppShell />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
@@ -28,6 +33,7 @@ export default function App() {
             <Route path="actions" element={<ActionCenterPage />} />
             <Route path="insights" element={<InsightsPage />} />
             <Route path="reports" element={<WeeklyReportsPage />} />
+            <Route path="qr-voice" element={<QrVoiceReviewsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

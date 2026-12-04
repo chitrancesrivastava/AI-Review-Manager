@@ -190,3 +190,38 @@ export interface DashboardSummary {
     count: number;
   }>;
 }
+
+export type QrFeedbackType = 'voice' | 'written';
+
+export interface QrCampaign {
+  id: string;
+  businessId: string;
+  locationId?: string;
+  locationTitle?: string;
+  slug: string;
+  campaignName: string;
+  businessName: string;
+  businessType: BusinessType;
+  city: string;
+  googleReviewUrl: string;
+  scanCount: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QrVoiceSubmission {
+  id: string;
+  businessId: string;
+  campaignId: string;
+  locationId?: string;
+  campaignName: string;
+  feedbackType: QrFeedbackType;
+  originalLanguage: string;
+  transcription?: string;
+  feedbackText: string;
+  customerName?: string;
+  consentAccepted: boolean;
+  continuedToGoogle: boolean;
+  createdAt: string;
+}

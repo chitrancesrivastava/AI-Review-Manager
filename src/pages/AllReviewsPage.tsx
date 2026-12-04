@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api } from '../lib/api';
+import { validateReviewInput } from '../../shared/validation';
 import {
   LanguageBadge,
   RatingStars,
@@ -66,13 +67,21 @@ export function AllReviewsPage() {
 
   const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewerName.trim() || !comment.trim()) return;
+    const checked = validateReviewInput({ reviewerName, rating, comment });
+    if (!checked.valid || !checked.data) {
+      pushToast({
+        type: 'error',
+        title: 'Invalid Review Input',
+        description: checked.error || 'Please check your review inputs.',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.createReview({
-        reviewerName: reviewerName.trim(),
-        rating,
-        comment: comment.trim(),
+        reviewerName: checked.data.reviewerName,
+        rating: checked.data.rating,
+        comment: checked.data.comment,
         locationId: locationId || data?.locations[0]?.id,
       });
       addReviewInState(res.review);

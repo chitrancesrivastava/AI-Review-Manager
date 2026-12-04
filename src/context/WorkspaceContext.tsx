@@ -3,7 +3,12 @@ import { api, type WorkspaceBootstrap } from '../lib/api';
 import { computeSummary } from '../lib/localEngine';
 import { computeProductionSummary } from '../lib/supabaseWorkspace';
 import { getSupabaseClient } from '../lib/supabaseClient';
-import type { ActionTask, BusinessProfile, CustomerReview } from '../../shared/types';
+import type {
+  ActionTask,
+  BusinessProfile,
+  CustomerReview,
+  QrCampaign,
+} from '../../shared/types';
 
 export interface ToastMessage {
   id: string;
@@ -24,6 +29,7 @@ interface WorkspaceContextValue {
   syncing: boolean;
   error: string | null;
   authUser: AuthSession | null;
+  authInitialized: boolean;
   isProductionMode: boolean;
   globalSearch: string;
   setGlobalSearch: (q: string) => void;
@@ -48,6 +54,10 @@ interface WorkspaceContextValue {
   removeTaskInState: (taskId: string) => void;
   removeReportInState: (reportId: string) => void;
   updateBusinessInState: (business: BusinessProfile) => void;
+  addQrCampaignInState: (campaign: QrCampaign) => void;
+  updateQrCampaignInState: (campaign: QrCampaign) => void;
+  removeQrCampaignInState: (campaignId: string) => void;
+  removeQrSubmissionInState: (submissionId: string) => void;
   loginAsDemo: (email?: string, name?: string) => void;
   loginWithSupabase: (email: string, name?: string) => void;
   logout: () => Promise<void>;
@@ -67,10 +77,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [demoTourOpen, setDemoTourOpen] = useState(false);
   const [demoTourStep, setDemoTourStep] = useState(0);
+  const [authInitialized, setAuthInitialized] = useState(false);
   const [authUser, setAuthUser] = useState<AuthSession | null>(() => {
     try {
       const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as AuthSession) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<AuthSession>;
+      if (
+        (parsed.mode === 'demo' || parsed.mode === 'supabase') &&
+        typeof parsed.email === 'string' &&
+        typeof parsed.name === 'string'
+      ) {
+        return { email: parsed.email, name: parsed.name, mode: parsed.mode };
+      }
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
     } catch {
       return null;
     }
@@ -107,27 +128,46 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const sb = getSupabaseClient();
     if (!sb) {
+      setAuthInitialized(true);
       void refresh();
       return;
     }
 
-    sb.auth.getSession().then(({ data: sessionData }) => {
-      const user = sessionData.session?.user;
-      if (user?.email) {
-        const name = (user.user_metadata?.full_name as string) || user.email.split('@')[0];
-        const session: AuthSession = { email: user.email, name, mode: 'supabase' };
-        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
-        setAuthUser(session);
-      } else {
-        setAuthUser((prev) => (prev?.mode === 'supabase' ? null : prev));
-      }
-      void refresh();
-    });
+    sb.auth
+      .getSession()
+      .then(({ data: sessionData }) => {
+        const user = sessionData.session?.user;
+        if (user?.email) {
+          const name =
+            (user.user_metadata?.full_name as string) ||
+            (user.user_metadata?.name as string) ||
+            user.email.split('@')[0];
+          const session: AuthSession = { email: user.email, name, mode: 'supabase' };
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+          setAuthUser(session);
+        } else {
+          setAuthUser((prev) => {
+            if (prev?.mode === 'supabase') {
+              localStorage.removeItem(AUTH_STORAGE_KEY);
+              return null;
+            }
+            return prev;
+          });
+        }
+        setAuthInitialized(true);
+        void refresh();
+      })
+      .catch(() => {
+        setAuthInitialized(true);
+        void refresh();
+      });
 
     const { data: listener } = sb.auth.onAuthStateChange((event, session) => {
       if (session?.user?.email) {
         const name =
-          (session.user.user_metadata?.full_name as string) || session.user.email.split('@')[0];
+          (session.user.user_metadata?.full_name as string) ||
+          (session.user.user_metadata?.name as string) ||
+          session.user.email.split('@')[0];
         const authSession: AuthSession = { email: session.user.email, name, mode: 'supabase' };
         localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authSession));
         setAuthUser(authSession);
@@ -292,6 +332,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setData((prev) => (prev ? { ...prev, business } : prev));
   }, []);
 
+  const addQrCampaignInState = useCallback((campaign: QrCampaign) => {
+    setData((prev) =>
+      prev ? { ...prev, qrCampaigns: [campaign, ...prev.qrCampaigns] } : prev
+    );
+  }, []);
+
+  const updateQrCampaignInState = useCallback((campaign: QrCampaign) => {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            qrCampaigns: prev.qrCampaigns.map((c) => (c.id === campaign.id ? campaign : c)),
+          }
+        : prev
+    );
+  }, []);
+
+  const removeQrCampaignInState = useCallback((campaignId: string) => {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            qrCampaigns: prev.qrCampaigns.filter((c) => c.id !== campaignId),
+          }
+        : prev
+    );
+  }, []);
+
+  const removeQrSubmissionInState = useCallback((submissionId: string) => {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            qrSubmissions: prev.qrSubmissions.filter((s) => s.id !== submissionId),
+          }
+        : prev
+    );
+  }, []);
+
   const loginAsDemo = useCallback(
     (email = 'aarav.mehta@spicegarden.in', name = 'Aarav Mehta') => {
       const sb = getSupabaseClient();
@@ -332,6 +411,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncing,
         error,
         authUser,
+        authInitialized,
         isProductionMode,
         globalSearch,
         setGlobalSearch,
@@ -356,6 +436,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         removeTaskInState,
         removeReportInState,
         updateBusinessInState,
+        addQrCampaignInState,
+        updateQrCampaignInState,
+        removeQrCampaignInState,
+        removeQrSubmissionInState,
         loginAsDemo,
         loginWithSupabase,
         logout,

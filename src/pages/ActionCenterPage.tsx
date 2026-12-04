@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Calendar, CheckCircle2, Clock, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api } from '../lib/api';
+import { validateTaskInput } from '../../shared/validation';
 import { PriorityBadge } from '../components/Badges';
 import type { TaskPriority, TaskStatus } from '../../shared/types';
 
@@ -49,15 +50,24 @@ export function ActionCenterPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      const { task } = await api.createTask({
-        title,
-        problemDescription,
-        suggestedSolution,
-        assignedDepartment,
-        priority,
-        deadline,
+    const checked = validateTaskInput({
+      title,
+      problemDescription,
+      suggestedSolution,
+      assignedDepartment,
+      priority,
+      deadline,
+    });
+    if (!checked.valid || !checked.data) {
+      pushToast({
+        type: 'error',
+        title: 'Invalid Task Input',
+        description: checked.error || 'Please review the task fields.',
       });
+      return;
+    }
+    try {
+      const { task } = await api.createTask(checked.data);
       addTaskInState(task);
       setShowCreate(false);
       setTitle('');

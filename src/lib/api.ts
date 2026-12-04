@@ -6,6 +6,9 @@ import type {
   DashboardSummary,
   DetectedLanguage,
   GoogleConnectionStatus,
+  QrCampaign,
+  QrFeedbackType,
+  QrVoiceSubmission,
   SyncLog,
   WeeklyReport,
 } from '../../shared/types';
@@ -21,6 +24,8 @@ export interface WorkspaceBootstrap {
   tasks: ActionTask[];
   reports: WeeklyReport[];
   syncLogs: SyncLog[];
+  qrCampaigns: QrCampaign[];
+  qrSubmissions: QrVoiceSubmission[];
   summary: DashboardSummary;
   migrationNotice?: string;
 }
@@ -84,12 +89,16 @@ export const api = {
   },
 
   startGoogleOAuth: async () => {
-    const res = await fetch('/api/google/oauth/start');
+    const sb = getSupabaseClient();
+    const { data: sessionData } = sb ? await sb.auth.getSession() : { data: { session: null } };
+    const token = sessionData.session?.access_token;
+    const res = await fetch('/api/google/oauth/start', {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
-        data.error ||
-          'Google OAuth 2.0 server credentials (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) are not configured in .env yet.'
+        data.error || 'Google OAuth configuration is incomplete or requires an active sign-in.'
       );
     }
     return data as { authUrl: string };
@@ -221,5 +230,88 @@ export const api = {
       return supabaseWorkspace.updateSettings(patch);
     }
     return localEngine.updateSettings(patch);
+  },
+
+  createQrCampaign: async (payload: {
+    campaignName: string;
+    locationId?: string;
+    googleReviewUrl: string;
+  }): Promise<{ campaign: QrCampaign }> => {
+    if (await isSupabaseSessionActive()) {
+      return supabaseWorkspace.createQrCampaign(payload);
+    }
+    return localEngine.createQrCampaign(payload);
+  },
+
+  updateQrCampaign: async (id: string, patch: Partial<QrCampaign>): Promise<{ campaign: QrCampaign }> => {
+    if (await isSupabaseSessionActive()) {
+      return supabaseWorkspace.updateQrCampaign(id, patch);
+    }
+    return localEngine.updateQrCampaign(id, patch);
+  },
+
+  deleteQrCampaign: async (id: string): Promise<{ ok: boolean }> => {
+    if (await isSupabaseSessionActive()) {
+      return supabaseWorkspace.deleteQrCampaign(id);
+    }
+    return localEngine.deleteQrCampaign(id);
+  },
+
+  deleteQrSubmission: async (id: string): Promise<{ ok: boolean }> => {
+    if (await isSupabaseSessionActive()) {
+      return supabaseWorkspace.deleteQrSubmission(id);
+    }
+    return localEngine.deleteQrSubmission(id);
+  },
+
+  // Public customer-facing QR endpoints (work unauthenticated for QR scanners)
+  getPublicQrCampaign: async (slug: string): Promise<QrCampaign | null> => {
+    if (slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.getPublicQrCampaign(slug);
+    }
+    const sbFound = await supabaseWorkspace.getPublicQrCampaign(slug);
+    if (sbFound) return sbFound;
+    return localEngine.getPublicQrCampaign(slug);
+  },
+
+  recordQrScan: async (slug: string): Promise<void> => {
+    if (slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.recordQrScan(slug);
+    }
+    return supabaseWorkspace.recordQrScan(slug);
+  },
+
+  submitPublicQrFeedback: async (payload: {
+    campaign: QrCampaign;
+    feedbackType: QrFeedbackType;
+    originalLanguage: string;
+    transcription?: string;
+    feedbackText: string;
+    customerName?: string;
+    consentAccepted: boolean;
+  }): Promise<QrVoiceSubmission> => {
+    if (payload.campaign.slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.submitPublicQrFeedback(payload);
+    }
+    return supabaseWorkspace.submitPublicQrFeedback(payload);
+  },
+
+  markQrContinuedToGoogle: async (slug: string, submissionId: string): Promise<void> => {
+    if (slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.markQrContinuedToGoogle(submissionId);
+    }
+    return supabaseWorkspace.markQrContinuedToGoogle(submissionId);
+  },
+
+  promoteQrSubmissionToReview: async (
+    slug: string,
+    submissionId: string,
+    rating = 5
+  ): Promise<void> => {
+    if (slug.startsWith('demo-') || !getSupabaseClient()) {
+      await localEngine.promoteQrSubmissionToReview(submissionId, rating);
+      return;
+    }
+    await supabaseWorkspace.promoteQrSubmissionToReview(submissionId, rating);
   },
 };

@@ -12,7 +12,14 @@ export function isClientSupabaseConfigured(): boolean {
 export function getSupabaseClient(): SupabaseClient | null {
   if (!url || !anonKey) return null;
   if (!client) {
-    client = createClient(url, anonKey);
+    client = createClient(url, anonKey, {
+      auth: {
+        flowType: 'pkce',
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true,
+      },
+    });
   }
   return client;
 }

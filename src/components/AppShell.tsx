@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   BarChart3,
@@ -16,6 +16,7 @@ import {
   Menu,
   MessageSquareText,
   Play,
+  QrCode,
   RefreshCw,
   Search,
   Settings,
@@ -33,6 +34,7 @@ const MAIN_MENU = [
   { to: '/app/actions', label: 'Action Center', icon: CheckSquare },
   { to: '/app/insights', label: 'AI Insights', icon: BarChart3 },
   { to: '/app/reports', label: 'Weekly Reports', icon: FileBarChart2 },
+  { to: '/app/qr-voice', label: 'QR Voice Reviews', icon: QrCode },
 ];
 
 const PAGE_TITLES: Array<{ prefix: string; title: string }> = [
@@ -42,6 +44,7 @@ const PAGE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: '/app/actions', title: 'Action Center' },
   { prefix: '/app/insights', title: 'AI Insights & Trends' },
   { prefix: '/app/reports', title: 'Weekly Reports' },
+  { prefix: '/app/qr-voice', title: 'QR Voice Reviews' },
   { prefix: '/app/settings', title: 'Settings & Google Integration' },
 ];
 
@@ -60,6 +63,7 @@ export function AppShell() {
     setDemoTourOpen,
     isProductionMode,
     authUser,
+    authInitialized,
     logout,
   } = useWorkspace();
 
@@ -84,6 +88,21 @@ export function AppShell() {
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
+
+  if (!authInitialized) {
+    return (
+      <div className="min-h-screen bg-[#F3FAF8] flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm font-medium text-[#475569]">
+          <RefreshCw size={18} className="animate-spin text-[#0D9488]" />
+          Verifying session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
 
   const pageTitle =
     PAGE_TITLES.find((p) => location.pathname.startsWith(p.prefix))?.title || 'AI Review Manager';
@@ -194,6 +213,11 @@ export function AppShell() {
                     {!collapsed && item.to === '/app/actions' && (data?.tasks.filter((t) => t.status !== 'completed').length ?? 0) > 0 && (
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums">
                         {data?.tasks.filter((t) => t.status !== 'completed').length}
+                      </span>
+                    )}
+                    {!collapsed && item.to === '/app/qr-voice' && (data?.qrSubmissions?.length ?? 0) > 0 && (
+                      <span className="rounded-full bg-[#E6F6F3] px-2 py-0.5 text-[10px] font-semibold text-[#0F766E] tabular-nums">
+                        {data?.qrSubmissions.length}
                       </span>
                     )}
                   </>

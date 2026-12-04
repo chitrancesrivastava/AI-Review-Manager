@@ -3,6 +3,8 @@ import type {
   BusinessLocation,
   BusinessProfile,
   CustomerReview,
+  QrCampaign,
+  QrVoiceSubmission,
   SyncLog,
   WeeklyReport,
 } from '../../shared/types';
@@ -604,5 +606,92 @@ export const initialDemoSyncLogs: SyncLog[] = [
     message:
       'Frontend Demo Workspace initialized with English, Hindi & Hinglish reviews. Backend integrations (Google OAuth 2.0, Gemini API, Supabase) are decoupled and ready to connect anytime.',
     createdAt: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
+  },
+];
+
+export const initialDemoQrCampaigns: QrCampaign[] = [
+  {
+    id: '66666666-6666-4666-8666-666666666601',
+    businessId: DEMO_BUSINESS_ID,
+    locationId: '22222222-2222-4222-8222-222222222201',
+    locationTitle: 'Spice Garden — Indiranagar Flagship',
+    slug: 'demo-spice-garden-indiranagar',
+    campaignName: 'Table Tent · Indiranagar Main Hall',
+    businessName: 'Spice Garden Kitchen & Lounge',
+    businessType: 'Restaurant',
+    city: 'Bengaluru',
+    googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJdemoSpiceGardenIndiranagar',
+    scanCount: 48,
+    isActive: true,
+    createdAt: daysAgo(14, 0),
+    updatedAt: daysAgo(0, 2),
+  },
+  {
+    id: '66666666-6666-4666-8666-666666666602',
+    businessId: DEMO_BUSINESS_ID,
+    locationId: '22222222-2222-4222-8222-222222222202',
+    locationTitle: 'Spice Garden — Koramangala Bistro',
+    slug: 'demo-spice-garden-koramangala',
+    campaignName: 'Billing Counter Standee · Koramangala',
+    businessName: 'Spice Garden — Koramangala Bistro',
+    businessType: 'Restaurant',
+    city: 'Bengaluru',
+    googleReviewUrl: 'https://search.google.com/local/writereview?placeid=ChIJdemoSpiceGardenKoramangala',
+    scanCount: 29,
+    isActive: true,
+    createdAt: daysAgo(10, 0),
+    updatedAt: daysAgo(1, 4),
+  },
+];
+
+export const initialDemoQrSubmissions: QrVoiceSubmission[] = [
+  {
+    id: '77777777-7777-4777-8777-777777777701',
+    businessId: DEMO_BUSINESS_ID,
+    campaignId: '66666666-6666-4666-8666-666666666601',
+    locationId: '22222222-2222-4222-8222-222222222201',
+    campaignName: 'Table Tent · Indiranagar Main Hall',
+    feedbackType: 'voice',
+    originalLanguage: 'Hinglish',
+    transcription:
+      'Khana bahut tasty tha specially dal makhani, par weekend par starter aane mein thoda zyada time lag gaya.',
+    feedbackText:
+      'Khana bahut tasty tha specially dal makhani, par weekend par starter aane mein thoda zyada time lag gaya.',
+    customerName: 'Karan V.',
+    consentAccepted: true,
+    continuedToGoogle: true,
+    createdAt: daysAgo(0, 4),
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777702',
+    businessId: DEMO_BUSINESS_ID,
+    campaignId: '66666666-6666-4666-8666-666666666601',
+    locationId: '22222222-2222-4222-8222-222222222201',
+    campaignName: 'Table Tent · Indiranagar Main Hall',
+    feedbackType: 'voice',
+    originalLanguage: 'Hindi',
+    transcription:
+      'परिवार के साथ डिनर बहुत अच्छा रहा। स्टाफ का व्यवहार विनम्र था और सफाई भी बहुत अच्छी थी।',
+    feedbackText:
+      'परिवार के साथ डिनर बहुत अच्छा रहा। स्टाफ का व्यवहार विनम्र था और सफाई भी बहुत अच्छी थी।',
+    customerName: 'Sunita S.',
+    consentAccepted: true,
+    continuedToGoogle: true,
+    createdAt: daysAgo(1, 5),
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777703',
+    businessId: DEMO_BUSINESS_ID,
+    campaignId: '66666666-6666-4666-8666-666666666602',
+    locationId: '22222222-2222-4222-8222-222222222202',
+    campaignName: 'Billing Counter Standee · Koramangala',
+    feedbackType: 'written',
+    originalLanguage: 'English',
+    feedbackText:
+      'Great mocktails and warm ambience. AC near the window table felt a bit low during lunch.',
+    customerName: 'Nandini R.',
+    consentAccepted: true,
+    continuedToGoogle: false,
+    createdAt: daysAgo(2, 3),
   },
 ];
