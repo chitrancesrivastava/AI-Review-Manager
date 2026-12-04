@@ -345,7 +345,7 @@ const LOCATIONS_PREVIEW = [
 
 export function LandingPage() {
   const navigate = useNavigate();
-  const { loginAsDemo, setDemoTourOpen, setDemoTourStep } = useWorkspace();
+  const { authUser, loginAsDemo, setDemoTourOpen, setDemoTourStep } = useWorkspace();
   const [industryIdx, setIndustryIdx] = useState(0);
   const [taglineIdx, setTaglineIdx] = useState(0);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
@@ -378,6 +378,14 @@ export function LandingPage() {
   const activeIndustry = HERO_INDUSTRIES[industryIdx];
 
   const handleEnterWorkspace = (startGuidedTour = false) => {
+    if (authUser) {
+      if (startGuidedTour) {
+        setDemoTourOpen(true);
+        setDemoTourStep(0);
+      }
+      navigate('/app/dashboard');
+      return;
+    }
     loginAsDemo(ctaEmail.trim() || 'aarav.mehta@spicegarden.in', 'Aarav Mehta');
     if (startGuidedTour) {
       setDemoTourOpen(true);
@@ -435,18 +443,39 @@ export function LandingPage() {
           </nav>
 
           <div className="hidden sm:flex items-center gap-2.5">
-            <button
-              onClick={() => navigate('/auth')}
-              className="rounded-full border border-[#CDE2DC] bg-white px-4 py-2 text-sm font-semibold text-[#1E293B] transition-all hover:border-[#0D9488] hover:bg-[#F3FAF8]"
-            >
-              Log In
-            </button>
-            <button
-              onClick={() => handleEnterWorkspace(false)}
-              className="saas-btn-primary rounded-full px-5 py-2 text-sm"
-            >
-              Launch Workspace
-            </button>
+            {authUser?.mode === 'supabase' ? (
+              <>
+                <button
+                  onClick={() => navigate('/app/dashboard')}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#CDE2DC] bg-[#F3FAF8] px-3.5 py-2 text-xs font-semibold text-[#0F766E] transition-all hover:border-[#0D9488]"
+                  title={`Signed in as ${authUser.email}`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="max-w-[140px] truncate">{authUser.name}</span>
+                </button>
+                <button
+                  onClick={() => navigate('/app/dashboard')}
+                  className="saas-btn-primary rounded-full px-5 py-2 text-sm"
+                >
+                  Open Workspace
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => navigate('/auth')}
+                  className="rounded-full border border-[#CDE2DC] bg-white px-4 py-2 text-sm font-semibold text-[#1E293B] transition-all hover:border-[#0D9488] hover:bg-[#F3FAF8]"
+                >
+                  Log In
+                </button>
+                <button
+                  onClick={() => handleEnterWorkspace(false)}
+                  className="saas-btn-primary rounded-full px-5 py-2 text-sm"
+                >
+                  {authUser ? 'Resume Workspace' : 'Launch Workspace'}
+                </button>
+              </>
+            )}
           </div>
 
           <button
@@ -478,18 +507,32 @@ export function LandingPage() {
               </a>
             </div>
             <div className="flex gap-2 pt-2">
-              <button
-                onClick={() => navigate('/auth')}
-                className="flex-1 rounded-full border border-[#CDE2DC] py-2 text-xs font-semibold"
-              >
-                Log In
-              </button>
-              <button
-                onClick={() => handleEnterWorkspace(false)}
-                className="flex-1 saas-btn-primary rounded-full py-2 text-xs"
-              >
-                Launch Workspace
-              </button>
+              {authUser?.mode === 'supabase' ? (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate('/app/dashboard');
+                  }}
+                  className="flex-1 saas-btn-primary rounded-full py-2 text-xs"
+                >
+                  Open Workspace ({authUser.name})
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => navigate('/auth')}
+                    className="flex-1 rounded-full border border-[#CDE2DC] py-2 text-xs font-semibold"
+                  >
+                    Log In
+                  </button>
+                  <button
+                    onClick={() => handleEnterWorkspace(false)}
+                    className="flex-1 saas-btn-primary rounded-full py-2 text-xs"
+                  >
+                    {authUser ? 'Resume Workspace' : 'Launch Workspace'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1535,14 +1578,20 @@ export function LandingPage() {
                 → Start 2-Minute Demo Tour
               </button>
               <button
-                onClick={() => navigate('/auth')}
+                onClick={() =>
+                  navigate(authUser?.mode === 'supabase' ? '/app/dashboard' : '/auth')
+                }
                 className="block text-left text-slate-400 hover:text-white"
               >
-                → Owner Login / Signup
+                {authUser?.mode === 'supabase'
+                  ? `→ Open Saved Workspace (${authUser.name})`
+                  : '→ Owner Login / Signup'}
               </button>
               <button
                 onClick={() => {
-                  loginAsDemo();
+                  if (!authUser) {
+                    loginAsDemo();
+                  }
                   navigate('/app/settings');
                 }}
                 className="block text-left text-slate-400 hover:text-white"
