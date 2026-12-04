@@ -209,20 +209,20 @@ export function ReviewAnalysisPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left Rail: Quick Review Switcher */}
-      <div className="lg:col-span-4 saas-card p-4 h-fit lg:max-h-[calc(100vh-170px)] overflow-y-auto">
+      {/* Left Rail: Quick Review Switcher (Horizontal swipe on mobile, vertical rail on desktop) */}
+      <div className="lg:col-span-4 saas-card p-4 h-fit lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto">
         <div className="flex items-center justify-between pb-3 border-b border-[#F3F4F6]">
           <h2 className="text-sm font-semibold text-[#111827]">Select Review to Analyze</h2>
           <span className="text-xs text-[#6B7280] tabular-nums">{reviews.length} total</span>
         </div>
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 flex lg:flex-col gap-2.5 lg:gap-2 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 snap-x">
           {reviews.map((r) => {
             const active = r.id === selectedReview.id;
             return (
               <button
                 key={r.id}
                 onClick={() => navigate(`/app/analysis/${r.id}`)}
-                className={`w-full text-left rounded-xl p-3 border transition-all ${
+                className={`shrink-0 w-64 lg:w-full snap-start text-left rounded-xl p-3 border transition-all ${
                   active
                     ? 'border-[#0D9488] bg-[#F0FDFA]'
                     : 'border-[#DCECE8] bg-white hover:bg-[#F3FAF8]'

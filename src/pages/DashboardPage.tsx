@@ -367,7 +367,51 @@ export function DashboardPage() {
             </select>
           </div>
 
-          <div className="mt-2 overflow-x-auto flex-1">
+          {/* Mobile Recent Reviews Cards */}
+          <div className="sm:hidden mt-2 divide-y divide-[#F3F4F6] flex-1">
+            {recentTableRows.map((rev) => (
+              <button
+                key={rev.id}
+                type="button"
+                onClick={() => navigate(`/app/analysis/${rev.id}`)}
+                className="w-full py-3 text-left flex items-start justify-between gap-2.5 active:bg-[#F3FAF8]"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <img
+                    src={
+                      rev.reviewerPhotoUrl ||
+                      `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(
+                        rev.reviewerName
+                      )}`
+                    }
+                    alt={rev.reviewerName}
+                    className="h-8 w-8 rounded-full bg-[#F3F4F6] object-cover shrink-0 mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-semibold text-[#111827] truncate">
+                        {rev.reviewerName}
+                      </p>
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#111827] tabular-nums shrink-0">
+                        <Star size={11} className="fill-[#F59E0B] text-[#F59E0B]" />
+                        {rev.rating.toFixed(1)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#4B5563] line-clamp-2">{rev.comment}</p>
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  {rev.analysis?.riskLevel === 'high' ? (
+                    <RiskBadge riskLevel="high" />
+                  ) : (
+                    <SentimentBadge sentiment={rev.analysis?.sentiment} />
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="hidden sm:block mt-2 overflow-x-auto flex-1">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="text-[11px] font-medium text-[#9CA3AF] border-b border-[#F3F4F6]">
@@ -457,7 +501,7 @@ export function DashboardPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 items-center gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
             <div className="h-40">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>

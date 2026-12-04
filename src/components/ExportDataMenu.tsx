@@ -102,7 +102,12 @@ export function ExportDataMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[310px] sm:w-[350px] rounded-2xl border border-[#DCECE8] bg-white p-4 shadow-elevated z-40 animate-fade-in-up space-y-3.5">
+        <>
+          <div
+            className="sm:hidden fixed inset-0 z-30 bg-slate-900/20 backdrop-blur-[1px]"
+            onClick={() => setOpen(false)}
+          />
+          <div className="fixed inset-x-3 top-28 sm:inset-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-[350px] max-h-[75vh] overflow-y-auto rounded-2xl border border-[#DCECE8] bg-white p-4 shadow-elevated z-40 animate-fade-in-up space-y-3.5">
           <div className="flex items-center justify-between border-b border-[#EEF6F4] pb-2.5">
             <div>
               <p className="text-xs font-bold text-[#0F172A]">Export Business Excel (.xlsx)</p>
@@ -199,6 +204,7 @@ export function ExportDataMenu() {
             ))}
           </div>
         </div>
+        </>
       )}
     </div>
   );

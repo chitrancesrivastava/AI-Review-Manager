@@ -225,8 +225,8 @@ export function AllReviewsPage() {
       )}
 
       {/* Filter Toolbar */}
-      <div className="saas-card p-4 flex flex-wrap items-center gap-3 justify-between">
-        <div className="relative flex-1 min-w-[220px] max-w-sm">
+      <div className="saas-card p-3.5 sm:p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 justify-between">
+        <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-sm">
           <Search size={15} className="absolute left-3 top-2.5 text-[#9CA3AF]" />
           <input
             type="text"
@@ -237,11 +237,11 @@ export function AllReviewsPage() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <select
             value={sentimentFilter}
             onChange={(e) => setSentimentFilter(e.target.value)}
-            className="rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
+            className="w-full sm:w-auto rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
           >
             <option value="all">All Sentiments</option>
             <option value="Positive">Positive</option>
@@ -252,7 +252,7 @@ export function AllReviewsPage() {
           <select
             value={languageFilter}
             onChange={(e) => setLanguageFilter(e.target.value)}
-            className="rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
+            className="w-full sm:w-auto rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
           >
             <option value="all">All Languages</option>
             <option value="Hinglish">Hinglish</option>
@@ -263,7 +263,7 @@ export function AllReviewsPage() {
           <select
             value={ratingFilter}
             onChange={(e) => setRatingFilter(e.target.value)}
-            className="rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
+            className="w-full sm:w-auto rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
           >
             <option value="all">All Ratings</option>
             {[5, 4, 3, 2, 1].map((n) => (
@@ -276,7 +276,7 @@ export function AllReviewsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
+            className="w-full sm:w-auto rounded-xl border border-[#DCECE8] bg-white px-3 py-2 text-xs font-medium text-[#374151]"
           >
             <option value="all">All Statuses</option>
             <option value="pending">Needs Reply</option>
@@ -286,7 +286,7 @@ export function AllReviewsPage() {
 
           <button
             onClick={() => setShowAddModal(true)}
-            className="saas-btn-primary text-xs px-3.5 py-2"
+            className="saas-btn-primary text-xs px-3.5 py-2 col-span-2 sm:col-span-1 justify-center"
           >
             <Plus size={14} />
             Add Review

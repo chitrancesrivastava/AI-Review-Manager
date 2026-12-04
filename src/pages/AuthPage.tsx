@@ -266,14 +266,14 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 's
   return (
     <div className="min-h-screen bg-[#F3FAF8] flex flex-col lg:flex-row">
       {/* Left Emerald-Teal Gradient Brand Panel with Light Sweep */}
-      <div className="hero-teal-surface light-sweep-card lg:w-5/12 p-8 sm:p-12 flex flex-col justify-between text-white relative overflow-hidden">
+      <div className="hero-teal-surface light-sweep-card lg:w-5/12 p-5 sm:p-8 lg:p-12 flex flex-col justify-between text-white relative overflow-hidden">
         <div className="light-sweep-beam" />
         <div className="relative z-10">
           <button
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 text-left group"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-lg transition-transform group-hover:scale-105">
+            <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-lg transition-transform group-hover:scale-105">
               <Sparkles size={19} />
             </div>
             <div>
@@ -282,16 +282,16 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 's
             </div>
           </button>
 
-          <h1 className="mt-10 text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+          <h1 className="mt-4 lg:mt-10 text-xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight">
             Turn every customer review into measurable business growth.
           </h1>
-          <p className="mt-3 text-sm text-white/85 leading-relaxed">
+          <p className="hidden lg:block mt-3 text-sm text-white/85 leading-relaxed">
             Sign in with your Supabase business account to manage verified locations, store customer
             reviews &amp; AI replies securely with Row Level Security, and export formatted Excel
             reports.
           </p>
 
-          <div className="mt-8 space-y-3.5">
+          <div className="hidden lg:block mt-8 space-y-3.5">
             {[
               'Row-Level Security: each business owner sees only their own data',
               'Automatic persistence for reviews, AI analysis, replies & tasks',
@@ -309,7 +309,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 's
           </div>
         </div>
 
-        <div className="relative z-10 mt-10 rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
+        <div className="hidden lg:block relative z-10 mt-10 rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-md">
           <p className="text-[11px] font-bold uppercase tracking-wider text-white/80">
             {supabaseEnabled ? 'Supabase Production Ready' : 'Supabase Credentials Needed'}
           </p>
@@ -322,8 +322,8 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: 'login' | 's
       </div>
 
       {/* Right Auth Card */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md saas-card light-sweep-card p-7 sm:p-9 space-y-6 animate-fade-in-up">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-8 lg:p-12">
+        <div className="w-full max-w-md saas-card light-sweep-card p-5 sm:p-9 space-y-5 sm:space-y-6 animate-fade-in-up">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-extrabold text-[#0F172A]">

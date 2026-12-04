@@ -289,8 +289,8 @@ export function AppShell() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#EAECEF]">
-          <div className="flex items-center justify-between h-16 px-4 sm:px-6">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center justify-between h-14 sm:h-16 px-3.5 sm:px-6">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 onClick={() => setMobileOpen(true)}
                 className="lg:hidden rounded-lg border border-[#EAECEF] p-2 text-[#4B5563]"
@@ -298,7 +298,7 @@ export function AppShell() {
               >
                 <Menu size={18} />
               </button>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#111827] truncate">
+              <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#111827] truncate">
                 {pageTitle}
               </h1>
             </div>
@@ -346,7 +346,7 @@ export function AppShell() {
                   )}
                 </button>
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[#EAECEF] bg-white p-3 shadow-elevated z-30">
+                  <div className="fixed inset-x-3 top-16 sm:inset-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-80 rounded-2xl border border-[#EAECEF] bg-white p-3 shadow-elevated z-30">
                     <div className="flex items-center justify-between pb-2 border-b border-[#F3F4F6]">
                       <span className="text-xs font-semibold text-[#111827]">
                         Smart Risk & Sync Alerts
@@ -405,14 +405,14 @@ export function AppShell() {
           </div>
 
           {/* Sub-toolbar matching reference design */}
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-2.5 border-t border-[#F3F4F6] bg-[#FCFCFD]">
-            <div className="flex items-center gap-2.5">
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCECE8] bg-white px-3 py-1.5 text-xs font-medium text-[#1E293B]">
-                <MapPin size={13} className="text-[#0D9488]" />
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-6 py-2.5 border-t border-[#F3F4F6] bg-[#FCFCFD]">
+            <div className="flex items-center gap-2.5 w-full sm:w-auto min-w-0">
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCECE8] bg-white px-3 py-1.5 text-xs font-medium text-[#1E293B] w-full sm:w-auto min-w-0">
+                <MapPin size={13} className="text-[#0D9488] shrink-0" />
                 <select
                   value={selectedLocationId}
                   onChange={(e) => setSelectedLocationId(e.target.value)}
-                  className="bg-transparent focus:outline-none cursor-pointer"
+                  className="bg-transparent focus:outline-none cursor-pointer w-full sm:w-auto truncate"
                   aria-label="Filter by business location"
                 >
                   <option value="all">All Verified Locations ({data?.locations.length || 0})</option>
@@ -425,7 +425,7 @@ export function AppShell() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
               {!isProductionMode && (
                 <button
                   onClick={() => setDemoTourOpen(!demoTourOpen)}
@@ -436,24 +436,30 @@ export function AppShell() {
                   }`}
                 >
                   <Play size={12} className="fill-current" />
-                  {demoTourOpen ? 'Hide 2-Min Demo' : '2-Min Demo Guide'}
+                  <span className="sm:hidden">{demoTourOpen ? 'Hide Demo' : 'Demo'}</span>
+                  <span className="hidden sm:inline">
+                    {demoTourOpen ? 'Hide 2-Min Demo' : '2-Min Demo Guide'}
+                  </span>
                 </button>
               )}
               <ExportDataMenu />
               <button
                 onClick={() => void syncNow()}
                 disabled={syncing || loading}
-                className="saas-btn-primary text-xs px-3.5 py-2"
+                className="saas-btn-primary text-xs px-3 sm:px-3.5 py-2 flex-1 sm:flex-initial"
               >
                 <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
-                {syncing ? 'Syncing Reviews...' : 'Sync Google Reviews'}
+                <span className="sm:hidden">{syncing ? 'Syncing...' : 'Sync Reviews'}</span>
+                <span className="hidden sm:inline">
+                  {syncing ? 'Syncing Reviews...' : 'Sync Google Reviews'}
+                </span>
               </button>
             </div>
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3.5 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {loading ? (
             <div className="flex items-center justify-center h-64">
               <div className="flex items-center gap-3 text-sm text-[#6B7280]">
@@ -478,6 +484,64 @@ export function AppShell() {
             </>
           )}
         </main>
+
+        {/* Mobile Bottom Tab Navigation */}
+        <nav
+          aria-label="Mobile workspace navigation"
+          className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[#DCECE8] bg-white/95 backdrop-blur-lg pb-safe"
+        >
+          <div className="grid grid-cols-5 h-16">
+            {[
+              { to: '/app/dashboard', label: 'Home', icon: LayoutDashboard, badge: 0 },
+              { to: '/app/reviews', label: 'Reviews', icon: MessageSquareText, badge: pendingCount },
+              { to: '/app/analysis', label: 'AI Reply', icon: Sparkles, badge: 0 },
+              { to: '/app/qr-voice', label: 'QR Voice', icon: QrCode, badge: 0 },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <NavLink
+                  key={tab.to}
+                  to={tab.to}
+                  className={({ isActive }) =>
+                    `relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                      isActive ? 'text-[#0D9488]' : 'text-[#64748B]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <div
+                        className={`relative flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                          isActive ? 'bg-[#E6F6F3]' : ''
+                        }`}
+                      >
+                        <Icon size={17} />
+                        {tab.badge > 0 && (
+                          <span className="absolute -top-0.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0D9488] px-1 text-[9px] font-bold text-white tabular-nums">
+                            {tab.badge > 99 ? '99+' : tab.badge}
+                          </span>
+                        )}
+                      </div>
+                      <span className="truncate">{tab.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                mobileOpen ? 'text-[#0D9488]' : 'text-[#64748B]'
+              }`}
+            >
+              <div className="flex h-7 w-11 items-center justify-center rounded-full">
+                <Menu size={17} />
+              </div>
+              <span>More</span>
+            </button>
+          </div>
+        </nav>
       </div>
     </div>
   );

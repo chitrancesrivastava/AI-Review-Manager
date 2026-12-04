@@ -44,15 +44,15 @@ export function WeeklyReportsPage() {
             Executive summaries generated strictly from your synced Google &amp; customer reviews.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => window.print()} className="saas-btn-secondary text-xs">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button onClick={() => window.print()} className="saas-btn-secondary text-xs flex-1 sm:flex-initial">
             <Printer size={14} />
             Print / Save PDF
           </button>
           <button
             onClick={() => void handleGenerate()}
             disabled={generating}
-            className="saas-btn-primary text-xs"
+            className="saas-btn-primary text-xs flex-1 sm:flex-initial"
           >
             <Sparkles size={14} />
             {generating ? 'Generating Report...' : 'Generate New Weekly Report'}
@@ -66,11 +66,12 @@ export function WeeklyReportsPage() {
           <p className="text-xs font-semibold text-[#6B7280] pb-2 border-b border-[#F3F4F6]">
             Saved Weekly Summaries ({reports.length})
           </p>
+          <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0 snap-x">
           {reports.map((rep) => (
             <div
               key={rep.id}
               onClick={() => setSelectedId(rep.id)}
-              className={`w-full cursor-pointer text-left rounded-xl p-3 border transition-all ${
+              className={`shrink-0 w-60 lg:w-full snap-start cursor-pointer text-left rounded-xl p-3 border transition-all ${
                 activeReport?.id === rep.id
                   ? 'border-[#0D9488] bg-[#F0FDFA]'
                   : 'border-[#DCECE8] bg-white hover:bg-[#F3FAF8]'
@@ -115,6 +116,7 @@ export function WeeklyReportsPage() {
               </p>
             </div>
           ))}
+          </div>
         </div>
 
         {/* Active Report Detail */}
