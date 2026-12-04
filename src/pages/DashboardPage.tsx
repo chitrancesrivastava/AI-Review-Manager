@@ -245,7 +245,7 @@ export function DashboardPage() {
       {/* Top Row: Reference-Inspired 2-Column Bento */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Left Card: Reviews Overview + Bar Chart */}
-        <div className="xl:col-span-6 saas-card p-5 flex flex-col justify-between">
+        <div className="xl:col-span-6 min-w-0 saas-card p-4 sm:p-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -353,7 +353,7 @@ export function DashboardPage() {
         </div>
 
         {/* Right Card: Recent Reviews Table */}
-        <div className="xl:col-span-6 saas-card p-5 flex flex-col">
+        <div className="xl:col-span-6 min-w-0 saas-card p-4 sm:p-5 flex flex-col">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#F3F4F6]">
             <h2 className="text-base font-semibold text-[#111827]">Recent Reviews</h2>
             <select
@@ -487,7 +487,7 @@ export function DashboardPage() {
 
       {/* Middle Row: Sentiment Distribution & Rating Trend */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 saas-card p-5">
+        <div className="lg:col-span-5 min-w-0 saas-card p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-base font-semibold text-[#111827]">Sentiment Distribution</h2>
@@ -542,7 +542,7 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 saas-card p-5">
+        <div className="lg:col-span-7 min-w-0 saas-card p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-base font-semibold text-[#111827]">Rating Trend</h2>
@@ -669,10 +669,10 @@ export function DashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {customerReviewCards.map((rev) => (
+          {customerReviewCards.map((rev, idx) => (
             <div
               key={rev.id}
-              className="rounded-2xl border border-[#DCECE8] bg-white p-4 flex flex-col justify-between hover:border-[#5EEAD4] transition-all"
+              className={`${idx >= 3 ? 'hidden sm:flex' : 'flex'} rounded-2xl border border-[#DCECE8] bg-white p-4 flex-col justify-between hover:border-[#5EEAD4] transition-all`}
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -729,6 +729,14 @@ export function DashboardPage() {
             </div>
           ))}
         </div>
+        {locationReviews.length > 3 && (
+          <button
+            onClick={() => navigate('/app/reviews')}
+            className="sm:hidden mt-3 w-full rounded-xl border border-[#DCECE8] bg-[#F8FCFB] py-2.5 text-xs font-semibold text-[#0D9488]"
+          >
+            View All {locationReviews.length} Reviews →
+          </button>
+        )}
       </div>
     </div>
   );

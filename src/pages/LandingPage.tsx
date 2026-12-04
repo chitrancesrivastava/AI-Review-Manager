@@ -352,6 +352,7 @@ export function LandingPage() {
   const [activeGuardrailIdx, setActiveGuardrailIdx] = useState(0);
   const [selectedLocIdx, setSelectedLocIdx] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'features' | 'workflow' | 'plans'>('features');
   const [ctaEmail, setCtaEmail] = useState('');
 
   useEffect(() => {
@@ -400,22 +401,22 @@ export function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3FAF8] text-[#0F172A] overflow-x-hidden">
+    <div className="min-h-screen bg-[#F3FAF8] text-[#0F172A] overflow-x-clip w-full max-w-full">
       {/* Live Scroll Progress Line */}
       <ScrollProgressBar />
 
       {/* Crisp White Sticky Header */}
-      <header className="sticky top-0 z-40 border-b border-[#DCECE8] bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+      <header className="sticky top-0 z-40 border-b border-[#DCECE8] bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between px-3.5 sm:px-6 gap-2">
           <button
             onClick={() => navigate('/')}
-            className="flex items-center gap-2.5 text-left group"
+            className="flex items-center gap-2 text-left group min-w-0"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0D9488] to-[#059669] text-white shadow-[0_6px_18px_-4px_rgba(13,148,136,0.45)] transition-transform duration-200 group-hover:scale-105">
-              <Sparkles size={17} />
+            <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0D9488] to-[#059669] text-white shadow-[0_6px_18px_-4px_rgba(13,148,136,0.45)] transition-transform duration-200 group-hover:scale-105">
+              <Sparkles size={16} />
             </div>
-            <div className="leading-tight">
-              <span className="text-[17px] font-extrabold tracking-tight text-[#0F172A]">
+            <div className="leading-tight min-w-0">
+              <span className="text-[15px] sm:text-[17px] font-extrabold tracking-tight text-[#0F172A] truncate block">
                 AI Review <span className="text-[#0D9488]">Manager</span>
               </span>
               <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-[#5A706B]">
@@ -478,33 +479,68 @@ export function LandingPage() {
             )}
           </div>
 
-          <button
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="sm:hidden rounded-xl border border-[#DCECE8] p-2 text-[#1E293B]"
-            aria-label="Toggle menu"
-          >
-            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
+          <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+            <button
+              onClick={() =>
+                authUser?.mode === 'supabase' ? navigate('/app/dashboard') : navigate('/auth')
+              }
+              className="rounded-full bg-[#0D9488] px-3 py-1.5 text-[11px] font-bold text-white shadow-sm"
+            >
+              {authUser?.mode === 'supabase' ? 'Workspace' : 'Log In'}
+            </button>
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="rounded-xl border border-[#DCECE8] p-1.5 text-[#1E293B]"
+              aria-label="Toggle menu"
+            >
+              {mobileMenuOpen ? <X size={17} /> : <Menu size={17} />}
+            </button>
+          </div>
         </div>
 
         {mobileMenuOpen && (
-          <div className="sm:hidden border-t border-[#DCECE8] bg-white px-4 py-4 space-y-3">
-            <div className="flex flex-col gap-2 text-sm font-semibold text-[#475569]">
-              <a href="#features" onClick={() => setMobileMenuOpen(false)}>
+          <div className="sm:hidden border-t border-[#DCECE8] bg-white px-4 py-3.5 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-[#475569]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileTab('features');
+                  setMobileMenuOpen(false);
+                }}
+                className="rounded-xl bg-[#F3FAF8] px-3 py-2 text-left"
+              >
                 Features
-              </a>
-              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileTab('workflow');
+                  setMobileMenuOpen(false);
+                }}
+                className="rounded-xl bg-[#F3FAF8] px-3 py-2 text-left"
+              >
                 How It Works
-              </a>
-              <a href="#trust-safety" onClick={() => setMobileMenuOpen(false)}>
-                Risk Guardrails
-              </a>
-              <a href="#locations" onClick={() => setMobileMenuOpen(false)}>
-                Locations
-              </a>
-              <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>
-                Pricing
-              </a>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileTab('plans');
+                  setMobileMenuOpen(false);
+                }}
+                className="rounded-xl bg-[#F3FAF8] px-3 py-2 text-left"
+              >
+                Plans &amp; Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/auth?mode=signup');
+                }}
+                className="rounded-xl bg-[#F3FAF8] px-3 py-2 text-left text-[#0D9488]"
+              >
+                Create Account
+              </button>
             </div>
             <div className="flex gap-2 pt-2">
               {authUser?.mode === 'supabase' ? (
@@ -538,6 +574,266 @@ export function LandingPage() {
         )}
       </header>
 
+      {/* ===================================================================== */}
+      {/* COMPACT MOBILE-ONLY EXPERIENCE (No long vertical scroll, zero clip)   */}
+      {/* ===================================================================== */}
+      <div className="md:hidden">
+        {/* Compact Mobile Hero */}
+        <section className="hero-teal-surface px-4 pt-5 pb-6 text-white space-y-4">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
+            <Sparkles size={11} className="text-amber-300 shrink-0" />
+            #1 AI Review-to-Action Platform
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-[26px] font-extrabold leading-[1.16] tracking-tight text-white">
+              Don&apos;t Just Reply to Reviews.{' '}
+              <span className="text-[#99F6E4] block mt-0.5">{HERO_TAGLINES[taglineIdx]}</span>
+            </h1>
+            <p className="text-[13px] leading-relaxed text-white/85">
+              Sync Google reviews, analyze Hinglish, Hindi &amp; English with AI, collect QR voice
+              feedback, and turn complaints into team tasks.
+            </p>
+          </div>
+
+          {/* 4-column Industry Switcher */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {HERO_INDUSTRIES.map((ind, idx) => (
+              <button
+                key={ind.id}
+                onClick={() => setIndustryIdx(idx)}
+                className={`rounded-xl py-1.5 px-1 text-[11px] font-semibold text-center transition-all truncate ${
+                  industryIdx === idx
+                    ? 'bg-white text-[#0F766E] shadow-sm'
+                    : 'bg-white/15 text-white border border-white/20'
+                }`}
+              >
+                {ind.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Mobile Primary & Secondary CTAs */}
+          <div className="space-y-2 pt-0.5">
+            <button
+              onClick={() => handleEnterWorkspace(false)}
+              className="hero-btn-white w-full py-3 text-sm justify-center"
+            >
+              {authUser?.mode === 'supabase' ? 'Go to Saved Workspace' : 'Open Owner Workspace'}
+              <ArrowRight size={15} />
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => navigate(authUser?.mode === 'supabase' ? '/app/qr-voice' : '/auth')}
+                className="hero-btn-glass py-2.5 px-3 text-xs justify-center"
+              >
+                {authUser?.mode === 'supabase' ? 'QR Voice Studio' : 'Log In / Sign Up'}
+              </button>
+              <button
+                onClick={() => handleEnterWorkspace(true)}
+                className="hero-btn-glass py-2.5 px-3 text-xs justify-center"
+              >
+                <Play size={12} className="fill-white" />
+                2-Min Demo
+              </button>
+            </div>
+          </div>
+
+          {/* Compact Live Preview Window (Guaranteed 100% inside mobile width) */}
+          <div className="rounded-2xl bg-[#09191E]/95 border border-white/15 p-3.5 space-y-3 shadow-lg">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="h-2 w-2 rounded-full bg-rose-400 shrink-0" />
+                <span className="h-2 w-2 rounded-full bg-amber-400 shrink-0" />
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+                <span className="ml-1 text-[11px] font-semibold text-white/85 truncate">
+                  {activeIndustry.label} Preview
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-white/5 border border-white/10 py-2 px-1">
+                <p className="text-base font-extrabold text-white tabular-nums">
+                  {activeIndustry.avgRating}★
+                </p>
+                <p className="text-[10px] text-white/65">Rating</p>
+              </div>
+              <div className="rounded-xl bg-white/5 border border-white/10 py-2 px-1">
+                <p className="text-base font-extrabold text-white tabular-nums">
+                  {activeIndustry.reviewsCount}
+                </p>
+                <p className="text-[10px] text-white/65">Reviews</p>
+              </div>
+              <div className="rounded-xl bg-white/5 border border-white/10 py-2 px-1">
+                <p className="text-base font-extrabold text-white tabular-nums">
+                  {activeIndustry.locationsCount}
+                </p>
+                <p className="text-[10px] text-white/65">Branches</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {activeIndustry.rows.slice(0, 2).map((row) => (
+                <div
+                  key={row.name}
+                  className="rounded-xl bg-white/[0.05] border border-white/10 p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${row.avatarBg}`}
+                      >
+                        {row.initials}
+                      </span>
+                      <span className="text-xs font-bold text-white truncate">{row.name}</span>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-semibold ${row.badgeClass}`}
+                    >
+                      {row.badge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-white/75 line-clamp-1">{row.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Compact Interactive Mobile Tabbed Card (Replaces 8 long desktop sections) */}
+        <section className="px-4 py-5 space-y-3.5">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#E4F1EE] p-1">
+            {(
+              [
+                { id: 'features', label: 'Features' },
+                { id: 'workflow', label: 'How It Works' },
+                { id: 'plans', label: 'Plans' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMobileTab(t.id)}
+                className={`rounded-xl py-2 text-xs font-bold transition-all ${
+                  mobileTab === t.id
+                    ? 'bg-white text-[#0D9488] shadow-sm'
+                    : 'text-[#475569]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {mobileTab === 'features' && (
+            <div className="grid grid-cols-2 gap-2.5">
+              {PLATFORM_FEATURES.slice(0, 4).map((feat) => {
+                const Icon = feat.icon;
+                return (
+                  <div key={feat.title} className="saas-card p-3 space-y-1.5">
+                    <div
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl ${feat.iconBg}`}
+                    >
+                      <Icon size={16} />
+                    </div>
+                    <h3 className="text-xs font-bold text-[#0F172A] leading-snug">{feat.title}</h3>
+                    <p className="text-[11px] text-[#5A706B] line-clamp-2 leading-snug">
+                      {feat.desc}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {mobileTab === 'workflow' && (
+            <div className="saas-card p-3.5 space-y-2.5">
+              {WORKFLOW_STEPS.map((st) => (
+                <div
+                  key={st.step}
+                  className="flex items-start gap-2.5 rounded-xl bg-[#F8FCFB] border border-[#E6F2EF] p-2.5"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0D9488] text-[11px] font-bold text-white">
+                    {st.step}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0F172A]">{st.title}</p>
+                    <p className="text-[11px] text-[#5A706B] leading-snug">{st.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {mobileTab === 'plans' && (
+            <div className="space-y-2">
+              {[
+                { name: 'Solo Owner', price: '₹999/mo', note: '1 location · Hinglish AI + Risk Gate', popular: false },
+                { name: 'Business', price: '₹2,499/mo', note: '10 locations · Unlimited AI + QR + Excel', popular: true },
+                { name: 'Premium', price: '₹4,999/mo', note: '50 locations · Team approvals & PDF', popular: false },
+              ].map((p) => (
+                <div
+                  key={p.name}
+                  onClick={() => handleEnterWorkspace(false)}
+                  className={`saas-card p-3 flex items-center justify-between gap-3 cursor-pointer ${
+                    p.popular ? 'border-[#0D9488] bg-[#F0FDFA]' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#0F172A]">{p.name}</span>
+                      {p.popular && (
+                        <span className="rounded-full bg-[#0D9488] px-2 py-0.5 text-[9px] font-bold text-white">
+                          Popular
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#5A706B] truncate">{p.note}</p>
+                  </div>
+                  <span className="text-xs font-extrabold text-[#0D9488] shrink-0">{p.price}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Slim Mobile Footer */}
+        <footer className="bg-[#09191F] text-slate-300 px-4 py-4 text-center space-y-2">
+          <div className="flex items-center justify-center gap-4 text-xs font-semibold">
+            <button
+              onClick={() =>
+                navigate(authUser?.mode === 'supabase' ? '/app/dashboard' : '/auth')
+              }
+              className="text-[#5EEAD4]"
+            >
+              {authUser?.mode === 'supabase' ? 'Saved Workspace' : 'Owner Login / Signup'}
+            </button>
+            <span className="text-white/20">•</span>
+            <button
+              onClick={() => {
+                if (!authUser) loginAsDemo();
+                navigate('/app/qr-voice');
+              }}
+              className="text-slate-300"
+            >
+              QR Voice Studio
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-500">
+            © {new Date().getFullYear()} AI Review Manager · Turn Feedback Into Growth
+          </p>
+        </footer>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* DESKTOP / TABLET FULL EXPERIENCE (Preserved intact)                   */}
+      {/* ===================================================================== */}
+      <div className="hidden md:block">
       {/* Vibrant Emerald-Teal Hero Section with Animated Tagline */}
       <section className="hero-teal-surface relative overflow-hidden pt-12 pb-16 lg:pt-16 lg:pb-24 text-white">
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -551,7 +847,7 @@ export function LandingPage() {
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
           <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
             {/* Left Copy with Animated Hero Tagline */}
-            <div className="lg:col-span-6 space-y-6 animate-fade-in-up">
+            <div className="lg:col-span-6 min-w-0 space-y-6 animate-fade-in-up">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-white backdrop-blur-md">
                 <Sparkles size={13} className="text-amber-300 animate-pulse" />
                 #1 AI Review-to-Action Platform
@@ -641,7 +937,7 @@ export function LandingPage() {
             </div>
 
             {/* Right Dark Glass Dashboard Preview Card + Light Sweep */}
-            <div className="lg:col-span-6 relative pb-10 sm:pb-8">
+            <div className="lg:col-span-6 min-w-0 relative pb-10 sm:pb-8">
               <div className="hero-window-card light-sweep-card p-5 sm:p-6">
                 <div className="light-sweep-beam" />
 
@@ -1607,6 +1903,7 @@ export function LandingPage() {
           </div>
         </div>
       </footer>
+      </div>
     </div>
   );
 }
