@@ -7,6 +7,7 @@ import type {
   DetectedLanguage,
   GoogleConnectionStatus,
   QrCampaign,
+  QrExperienceSelection,
   QrFeedbackType,
   QrVoiceSubmission,
   ReviewAnalysis,
@@ -17,6 +18,13 @@ import type {
   UrgencyLevel,
   WeeklyReport,
 } from '../../shared/types';
+import {
+  analyzeReviewText,
+  detectLanguage as sharedDetectLanguage,
+  generateFirstPersonReviewFromSelections,
+  generateSafeReviewReply,
+  type ReplyTargetLanguage,
+} from '../../shared/reviewAnalyzer';
 import {
   DEMO_BUSINESS_ID,
   incomingSyncBatch,
@@ -47,242 +55,26 @@ const STORAGE_KEY = 'ai_review_manager_workspace_v2';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const HINGLISH_TOKENS = [
-  'bhai',
-  'achha',
-  'bahut',
-  'thanda',
-  'nahi',
-  'mein',
-  'aaya',
-  'bola',
-  'tha',
-  'thi',
-  'the',
-  'karne',
-  'baad',
-  'dhang',
-  'mast',
-  'thoda',
-  'zyada',
-  'baat',
-  'mushkil',
-  'raha',
-  'karwaya',
-  'pe',
-  'aur',
-  'par',
-  'gaya',
-  'khana',
-  'ekdum',
-  'shukriya',
-  'maafi',
-  'behtar',
-  'lag',
-  'gaye',
-  'saath',
-];
-
-const HIGH_RISK_PATTERNS: Array<{ regex: RegExp; reason: string }> = [
-  {
-    regex: /\b(food poisoning|stomach cramps|vomit|vomiting|diarrh|sick|hospital|allergy|expired|contaminated|cockroach|insect|worm)\b/i,
-    reason: 'Food poisoning / health & hygiene risk',
-  },
-  {
-    regex: /\b(fssai|consumer court|police|lawyer|legal|sue|lawsuit|complaint authority|health department)\b/i,
-    reason: 'Regulatory / legal escalation threat',
-  },
-  {
-    regex: /\b(medical|doctor negligence|wrong medicine|infection|injury|bleeding|unsafe|harassment|assault)\b/i,
-    reason: 'Medical / physical safety concern',
-  },
-  {
-    regex: /\b(double charged|refund|chargeback|scam|fraud|stolen|overcharged|bank dispute|upi)\b/i,
-    reason: 'Refund dispute / financial claim',
-  },
-];
-
 export function detectLanguage(text: string): DetectedLanguage {
-  if (/[\u0900-\u097F]/.test(text)) return 'Hindi';
-  const lower = text.toLowerCase();
-  const hits = HINGLISH_TOKENS.filter((token) =>
-    new RegExp(`\\b${token}\\b`, 'i').test(lower)
-  ).length;
-  return hits >= 2 ? 'Hinglish' : 'English';
+  return sharedDetectLanguage(text);
 }
 
 export function analyzeReviewLocal(review: CustomerReview): ReviewAnalysis {
-  const text = review.comment;
-  const lower = text.toLowerCase();
-  const detectedLanguage = detectLanguage(text);
-
-  const matchedRisks = HIGH_RISK_PATTERNS.filter((p) => p.regex.test(text)).map((p) => p.reason);
-  const riskLevel: RiskLevel =
-    matchedRisks.length > 0
-      ? 'high'
-      : review.rating <= 2 && /\b(billing|extra|wrong|rude|delay|wait)\b/i.test(lower)
-        ? 'medium'
-        : 'low';
-
-  const sentiment: SentimentType =
-    review.rating >= 4 ? 'Positive' : review.rating === 3 ? 'Neutral' : 'Negative';
-
-  const emotions: string[] = [];
-  if (riskLevel === 'high') emotions.push('Alarmed', 'Urgent');
-  if (sentiment === 'Negative') {
-    if (lower.includes('wait') || lower.includes('slow') || lower.includes('mins')) {
-      emotions.push('Frustrated');
-    }
-    if (lower.includes('rude') || lower.includes('nahi')) emotions.push('Disappointed');
-    if (emotions.length === 0) emotions.push('Dissatisfied');
-  } else if (sentiment === 'Neutral') {
-    emotions.push('Mixed', 'Constructive');
-  } else {
-    emotions.push('Delighted', 'Appreciative');
-  }
-
-  let mainComplaint: string | null = null;
-  const secondaryComplaints: string[] = [];
-  const recommendedActions: ReviewAnalysis['recommendedActions'] = [];
-
-  if (riskLevel === 'high') {
-    mainComplaint = matchedRisks[0] || 'High-sensitivity customer escalation reported';
-    if (matchedRisks.length > 1) secondaryComplaints.push(...matchedRisks.slice(1));
-    recommendedActions.push({
-      problemDescription: `${mainComplaint} reported by ${review.reviewerName}`,
-      suggestedSolution:
-        'Escalate immediately to branch owner & QA lead; log verification checklist before replying publicly.',
-      department: lower.includes('upi') || lower.includes('refund') ? 'Billing & Management' : 'Hygiene & QA',
-      priority: 'critical',
-    });
-  } else if (sentiment !== 'Positive') {
-    if (lower.includes('wait') || lower.includes('slow') || lower.includes('mins')) {
-      mainComplaint = 'Extended waiting time / slow service pace';
-      recommendedActions.push({
-        problemDescription: 'Peak-hour delay reported by customer',
-        suggestedSolution: 'Audit shift turnaround times and deploy pass-checker during rush slots.',
-        department: 'Operations & Service',
-        priority: 'high',
-      });
-    } else if (lower.includes('ac') || lower.includes('parking') || lower.includes('एसी') || lower.includes('पार्किंग')) {
-      mainComplaint = 'Facility comfort (AC cooling / parking access)';
-      recommendedActions.push({
-        problemDescription: 'Guest reported AC or parking friction',
-        suggestedSolution: 'Inspect HVAC cooling and station valet support at entrance.',
-        department: 'Facilities & Maintenance',
-        priority: 'medium',
-      });
-    } else {
-      mainComplaint = 'Service quality & hospitality friction';
-      recommendedActions.push({
-        problemDescription: `Customer dissatisfaction noted by ${review.reviewerName}`,
-        suggestedSolution: 'Review shift logs with floor supervisor and coach front-line team.',
-        department: 'Operations',
-        priority: 'medium',
-      });
-    }
-
-    if (lower.includes('rude') || lower.includes('behaviour') || lower.includes('dhang')) {
-      secondaryComplaints.push('Staff communication & hospitality tone');
-    }
-    if (lower.includes('bill') || lower.includes('extra')) {
-      secondaryComplaints.push('Billing accuracy check needed');
-    }
-  } else if (lower.includes('music') || lower.includes('rush') || lower.includes('loud')) {
-    mainComplaint = 'Minor ambience / peak-hour wait note';
-  }
-
-  const urgency: UrgencyLevel =
-    riskLevel === 'high'
-      ? 'Critical'
-      : sentiment === 'Negative'
-        ? 'High'
-        : sentiment === 'Neutral'
-          ? 'Medium'
-          : 'Low';
-
-  return {
-    sentiment,
-    emotions,
-    mainComplaint,
-    secondaryComplaints,
-    detectedLanguage,
-    urgency,
-    riskLevel,
-    riskReasons: matchedRisks,
-    requiresManualApproval: riskLevel === 'high',
-    recommendedActions,
-    analyzedAt: new Date().toISOString(),
-  };
+  return analyzeReviewText(review);
 }
 
 export function generateSafeReplyLocal(
   review: CustomerReview,
-  options?: { tone?: string; matchCustomerLanguage?: boolean; customGuidance?: string }
+  options?: {
+    tone?: string;
+    matchCustomerLanguage?: boolean;
+    replyLanguage?: ReplyTargetLanguage;
+    businessName?: string;
+    customGuidance?: string;
+  }
 ): { reply: string; languageUsed: DetectedLanguage } {
-  const detectedLang = review.analysis?.detectedLanguage || detectLanguage(review.comment);
-  const lang: DetectedLanguage = options?.matchCustomerLanguage === false ? 'English' : detectedLang;
-  const firstName = review.reviewerName.split(' ')[0] || 'Guest';
-  const isHighRisk = review.analysis?.riskLevel === 'high';
-  const tone = options?.tone || 'warm_professional';
-  const guidanceNote = options?.customGuidance?.trim();
-
-  // Guardrail: NEVER fabricate refunds, discounts, vouchers, or legal admissions.
-  if (isHighRisk) {
-    const reply =
-      lang === 'Hinglish'
-        ? `Namaste ${firstName} ji, aapke review mein batayi gayi baat ko humne bahut gambhirta se liya hai. Customer safety aur trust hamari sabse badi priority hai. Hamari senior management aur quality team turant is matter ke logs check kar rahi hai. Kripya hamare listed business number par seedha manager se sampark karein taaki hum isey priority par review kar sakein.`
-        : lang === 'Hindi'
-          ? `नमस्ते ${firstName} जी, आपकी प्रतिक्रिया पढ़कर हमें अत्यंत चिंता हुई। सुरक्षा और गुणवत्ता हमारी सर्वोच्च प्राथमिकता है। हमारी प्रबंधन टीम इस मामले की तुरंत जांच कर रही है। कृपया हमारे सूचीबद्ध नंबर पर सीधे मैनेजर से संपर्क करें ताकि हम इस पर तत्काल ध्यान दे सकें।`
-          : `Dear ${firstName}, we take the concern you shared with utmost seriousness. Customer safety, hygiene, and billing accuracy are our highest priorities. Our senior management team is immediately auditing the logs from your visit. Please contact our branch manager directly via our listed Google Business phone number so we can look into this with you promptly.`;
-    return { reply: guidanceNote ? `${reply} (${guidanceNote})` : reply, languageUsed: lang };
-  }
-
-  if (review.rating >= 4) {
-    if (lang === 'Hinglish') {
-      return {
-        reply: `Shukriya ${firstName} ji! Bahut khushi hui ki aapko humara experience pasand aaya. Aapka feedback hamari team ke saath share kar rahe hain — jaldi phir milte hain!`,
-        languageUsed: lang,
-      };
-    }
-    if (lang === 'Hindi') {
-      return {
-        reply: `धन्यवाद ${firstName} जी! हमें खुशी है कि आपको हमारा अनुभव पसंद आया। आपकी सराहना हमारी पूरी टीम के लिए प्रेरणा है। जल्द ही फिर से स्वागत करने की उम्मीद है!`,
-        languageUsed: lang,
-      };
-    }
-    return {
-      reply: `Thank you so much, ${firstName}! We are delighted you had a great experience with us and will share your kind words with our team. Looking forward to welcoming you back soon!`,
-      languageUsed: 'English',
-    };
-  }
-
-  if (lang === 'Hinglish') {
-    const prefix =
-      tone === 'empathetic_apology'
-        ? `Namaste ${firstName} ji, aapke experience ke liye dil se maafi chahte hain.`
-        : `Namaste ${firstName} ji, aapka honest feedback share karne ke liye shukriya.`;
-    return {
-      reply: `${prefix} Jo dikkat aapko face karni padi woh hamare service standards ke bilkul khilaf hai. Humne concerned department supervisor ke saath is par turant action liya hai taaki aage se aapko seamless aur warm experience mile.`,
-      languageUsed: 'Hinglish',
-    };
-  }
-
-  if (lang === 'Hindi') {
-    return {
-      reply: `नमस्ते ${firstName} जी, आपकी ईमानदार प्रतिक्रिया के लिए धन्यवाद और हुई असुविधा के लिए हमें खेद है। हमने संबंधित टीम के साथ इस विषय पर तुरंत सुधार कार्य शुरू कर दिया है ताकि अगली बार आपको और भी बेहतर अनुभव मिल सके।`,
-      languageUsed: 'Hindi',
-    };
-  }
-
-  const engPrefix =
-    tone === 'concise_polite'
-      ? `Hi ${firstName}, thank you for sharing your feedback.`
-      : `Dear ${firstName}, we sincerely apologize that your visit fell short of expectations.`;
-  return {
-    reply: `${engPrefix} We have shared your points with our operations lead so we can address the turnaround and service consistency right away. We truly appreciate your feedback and hope to serve you better next time.`,
-    languageUsed: 'English',
-  };
+  const { reply, languageUsed } = generateSafeReviewReply(review, options);
+  return { reply, languageUsed };
 }
 
 export function computeSummary(reviews: CustomerReview[]): DashboardSummary {
@@ -679,14 +471,22 @@ export const localEngine = {
 
   async generateReply(
     id: string,
-    options?: { tone?: string; matchCustomerLanguage?: boolean; customGuidance?: string }
+    options?: {
+      tone?: string;
+      matchCustomerLanguage?: boolean;
+      replyLanguage?: ReplyTargetLanguage;
+      customGuidance?: string;
+    }
   ) {
     await wait(500);
     const state = loadState();
     const target = state.reviews.find((r) => r.id === id);
     if (!target) throw new Error('Review not found');
 
-    const { reply, languageUsed } = generateSafeReplyLocal(target, options);
+    const { reply, languageUsed } = generateSafeReplyLocal(target, {
+      ...options,
+      businessName: state.business.businessName,
+    });
     const updated: CustomerReview = {
       ...target,
       aiDraftReply: reply,
@@ -968,10 +768,29 @@ export const localEngine = {
     saveState(state);
   },
 
+  async generateCustomerQrReview(payload: {
+    businessName: string;
+    businessType?: string;
+    emotion: string;
+    rating: number;
+    experiences: QrExperienceSelection[];
+    language: 'English' | 'Hindi' | 'Hinglish';
+    variation?: number;
+  }): Promise<{ reviewText: string; usedLiveGemini: boolean }> {
+    await wait(250);
+    return {
+      reviewText: generateFirstPersonReviewFromSelections(payload),
+      usedLiveGemini: false,
+    };
+  },
+
   async submitPublicQrFeedback(payload: {
     campaign: QrCampaign;
     feedbackType: QrFeedbackType;
     originalLanguage: string;
+    emotion?: string;
+    experienceTags?: QrExperienceSelection[];
+    rating?: number;
     transcription?: string;
     feedbackText: string;
     customerName?: string;
@@ -987,6 +806,9 @@ export const localEngine = {
       campaignName: payload.campaign.campaignName,
       feedbackType: payload.feedbackType,
       originalLanguage: payload.originalLanguage,
+      emotion: payload.emotion,
+      experienceTags: payload.experienceTags,
+      rating: payload.rating,
       transcription: payload.transcription?.trim() || undefined,
       feedbackText: payload.feedbackText.trim(),
       customerName: payload.customerName?.trim() || undefined,
@@ -999,6 +821,14 @@ export const localEngine = {
     return created;
   },
 
+  async updateQrSubmissionFeedback(submissionId: string, feedbackText: string) {
+    const state = loadState();
+    state.qrSubmissions = state.qrSubmissions.map((s) =>
+      s.id === submissionId ? { ...s, feedbackText: feedbackText.trim() } : s
+    );
+    saveState(state);
+  },
+
   async markQrContinuedToGoogle(submissionId: string) {
     const state = loadState();
     state.qrSubmissions = state.qrSubmissions.map((s) =>
@@ -1007,13 +837,32 @@ export const localEngine = {
     saveState(state);
   },
 
-  async promoteQrSubmissionToReview(submissionId: string, rating = 5) {
+  async promoteQrSubmissionToReview(
+    submissionId: string,
+    rating = 5,
+    feedbackText?: string
+  ) {
     const state = loadState();
     const sub = state.qrSubmissions.find((s) => s.id === submissionId);
     if (!sub) return null;
+    if (feedbackText?.trim()) {
+      sub.feedbackText = feedbackText.trim();
+    }
+    const resolvedRating = Math.min(5, Math.max(1, sub.rating ?? rating));
     const extId = `qr-${sub.id}`;
     const existing = state.reviews.find((r) => r.googleReviewId === extId);
-    if (existing) return existing;
+    if (existing) {
+      if (feedbackText?.trim()) {
+        existing.comment = sub.feedbackText;
+        existing.rating = resolvedRating;
+        existing.analysis = analyzeReviewLocal(existing);
+        existing.aiDraftReply = generateSafeReplyLocal(existing, {
+          businessName: state.business.businessName,
+        }).reply;
+        saveState(state);
+      }
+      return existing;
+    }
 
     const loc = state.locations.find((l) => l.id === sub.locationId);
     const base: CustomerReview = {
@@ -1023,7 +872,7 @@ export const localEngine = {
       locationTitle: loc?.locationTitle || sub.campaignName,
       googleReviewId: extId,
       reviewerName: sub.customerName || 'QR Customer',
-      rating: Math.min(5, Math.max(1, rating)),
+      rating: resolvedRating,
       comment: sub.feedbackText,
       reviewCreatedAt: sub.createdAt,
       sourceMode: 'demo',
@@ -1031,7 +880,10 @@ export const localEngine = {
       replyStatus: 'pending',
     };
     const analysis = analyzeReviewLocal(base);
-    const { reply } = generateSafeReplyLocal({ ...base, analysis });
+    const { reply } = generateSafeReplyLocal(
+      { ...base, analysis },
+      { businessName: state.business.businessName }
+    );
     const enriched: CustomerReview = {
       ...base,
       analysis,

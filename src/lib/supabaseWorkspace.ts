@@ -8,6 +8,7 @@ import type {
   DetectedLanguage,
   GoogleConnectionStatus,
   QrCampaign,
+  QrExperienceSelection,
   QrFeedbackType,
   QrVoiceSubmission,
   ReviewAnalysis,
@@ -16,6 +17,10 @@ import type {
   TaskPriority,
   WeeklyReport,
 } from '../../shared/types';
+import {
+  generateFirstPersonReviewFromSelections,
+  type ReplyTargetLanguage,
+} from '../../shared/reviewAnalyzer';
 import { analyzeReviewLocal, generateSafeReplyLocal } from './localEngine';
 import { getSupabaseClient } from './supabaseClient';
 
@@ -445,6 +450,9 @@ export const supabaseWorkspace = {
           campaignName: s.campaign_name,
           feedbackType: s.feedback_type,
           originalLanguage: s.original_language,
+          emotion: s.emotion || undefined,
+          experienceTags: Array.isArray(s.experience_tags) ? s.experience_tags : undefined,
+          rating: typeof s.rating === 'number' ? s.rating : undefined,
           transcription: s.transcription || undefined,
           feedbackText: s.feedback_text,
           customerName: s.customer_name || undefined,
@@ -647,6 +655,19 @@ export const supabaseWorkspace = {
     if (!target) throw new Error('Review not found');
 
     const analysis = analyzeReviewLocal(target);
+    const shouldRefreshDraft =
+      !target.aiDraftReply || target.replyStatus === 'pending' || target.replyStatus === 'draft_ready';
+    const generatedDraft = shouldRefreshDraft
+      ? generateSafeReplyLocal(
+          { ...target, analysis },
+          {
+            tone: bundle.business.defaultReplyTone,
+            matchCustomerLanguage: true,
+            businessName: bundle.business.businessName,
+          }
+        ).reply
+      : target.aiDraftReply;
+
     const { error } = await sb
       .from('reviews')
       .update({
@@ -661,6 +682,13 @@ export const supabaseWorkspace = {
         requires_manual_approval: analysis.requiresManualApproval,
         recommended_actions: analysis.recommendedActions,
         analyzed_at: analysis.analyzedAt,
+        ai_draft_reply: generatedDraft,
+        reply_status:
+          target.replyStatus === 'published' || target.replyStatus === 'approved'
+            ? target.replyStatus
+            : generatedDraft
+              ? 'draft_ready'
+              : 'pending',
         updated_at: new Date().toISOString(),
       })
       .eq('id', id);
@@ -676,14 +704,22 @@ export const supabaseWorkspace = {
 
   async generateReply(
     id: string,
-    options?: { tone?: string; matchCustomerLanguage?: boolean; customGuidance?: string }
+    options?: {
+      tone?: string;
+      matchCustomerLanguage?: boolean;
+      replyLanguage?: ReplyTargetLanguage;
+      customGuidance?: string;
+    }
   ) {
     const sb = requireClient();
     const bundle = await this.bootstrap();
     const target = bundle.reviews.find((r) => r.id === id);
     if (!target) throw new Error('Review not found');
 
-    const { reply, languageUsed } = generateSafeReplyLocal(target, options);
+    const { reply, languageUsed } = generateSafeReplyLocal(target, {
+      ...options,
+      businessName: bundle.business.businessName,
+    });
     const { error } = await sb
       .from('reviews')
       .update({
@@ -1212,10 +1248,47 @@ export const supabaseWorkspace = {
     });
   },
 
+  async generateCustomerQrReview(payload: {
+    businessName: string;
+    businessType?: string;
+    emotion: string;
+    rating: number;
+    experiences: QrExperienceSelection[];
+    language: 'English' | 'Hindi' | 'Hinglish';
+    variation?: number;
+  }): Promise<{ reviewText: string; usedLiveGemini: boolean }> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      try {
+        const { data, error } = await sb.functions.invoke('qr-public', {
+          body: {
+            action: 'generate-review',
+            ...payload,
+          },
+        });
+        if (!error && data && typeof data.reviewText === 'string' && data.reviewText.trim()) {
+          return {
+            reviewText: data.reviewText.trim(),
+            usedLiveGemini: Boolean(data.usedLiveGemini),
+          };
+        }
+      } catch {
+        // Fallback below preserves offline/resilient generation
+      }
+    }
+    return {
+      reviewText: generateFirstPersonReviewFromSelections(payload),
+      usedLiveGemini: false,
+    };
+  },
+
   async submitPublicQrFeedback(payload: {
     campaign: QrCampaign;
     feedbackType: QrFeedbackType;
     originalLanguage: string;
+    emotion?: string;
+    experienceTags?: QrExperienceSelection[];
+    rating?: number;
     transcription?: string;
     feedbackText: string;
     customerName?: string;
@@ -1234,6 +1307,9 @@ export const supabaseWorkspace = {
       campaign_name: payload.campaign.campaignName,
       feedback_type: payload.feedbackType,
       original_language: payload.originalLanguage,
+      emotion: payload.emotion || null,
+      experience_tags: payload.experienceTags || [],
+      rating: typeof payload.rating === 'number' ? payload.rating : null,
       transcription: payload.transcription?.trim() || null,
       feedback_text: payload.feedbackText.trim(),
       customer_name: payload.customerName?.trim() || null,
@@ -1252,6 +1328,9 @@ export const supabaseWorkspace = {
       campaignName: payload.campaign.campaignName,
       feedbackType: payload.feedbackType,
       originalLanguage: payload.originalLanguage,
+      emotion: payload.emotion,
+      experienceTags: payload.experienceTags,
+      rating: payload.rating,
       transcription: payload.transcription?.trim() || undefined,
       feedbackText: payload.feedbackText.trim(),
       customerName: payload.customerName?.trim() || undefined,
@@ -1261,6 +1340,13 @@ export const supabaseWorkspace = {
     };
   },
 
+  async updateQrSubmissionFeedback(submissionId: string, feedbackText: string): Promise<void> {
+    const sb = requireClient();
+    await sb.functions.invoke('qr-public', {
+      body: { action: 'update-feedback', submissionId, feedbackText },
+    });
+  },
+
   async markQrContinuedToGoogle(submissionId: string): Promise<void> {
     const sb = requireClient();
     await sb.functions.invoke('qr-public', {
@@ -1268,10 +1354,14 @@ export const supabaseWorkspace = {
     });
   },
 
-  async promoteQrSubmissionToReview(submissionId: string, rating = 5): Promise<void> {
+  async promoteQrSubmissionToReview(
+    submissionId: string,
+    rating = 5,
+    feedbackText?: string
+  ): Promise<void> {
     const sb = requireClient();
     const { error } = await sb.functions.invoke('qr-public', {
-      body: { action: 'promote', submissionId, rating },
+      body: { action: 'promote', submissionId, rating, feedbackText },
     });
     if (error) throw new Error(error.message || 'Failed to upload QR review');
   },

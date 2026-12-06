@@ -14,6 +14,10 @@ import {
 import { useWorkspace } from '../context/WorkspaceContext';
 import { api } from '../lib/api';
 import {
+  detectReplyScriptLanguage,
+  type ReplyTargetLanguage,
+} from '../../shared/reviewAnalyzer';
+import {
   LanguageBadge,
   RatingStars,
   ReplyStatusBadge,
@@ -37,6 +41,7 @@ export function ReviewAnalysisPage() {
     'warm_professional'
   );
   const [matchCustomerLang, setMatchCustomerLang] = useState(true);
+  const [replyLangOverride, setReplyLangOverride] = useState<'auto' | ReplyTargetLanguage>('auto');
   const [analyzing, setAnalyzing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -51,6 +56,7 @@ export function ReviewAnalysisPage() {
           selectedReview.googleReplyText ||
           ''
       );
+      setReplyLangOverride('auto');
     }
   }, [selectedReview?.id, selectedReview?.aiDraftReply, selectedReview?.approvedReplyText]);
 
@@ -70,11 +76,18 @@ export function ReviewAnalysisPage() {
   const analysis = selectedReview.analysis;
   const isHighRisk = analysis?.riskLevel === 'high' || analysis?.requiresManualApproval;
 
+  const detectedScriptLang = selectedReview
+    ? detectReplyScriptLanguage(selectedReview.comment, selectedReview.analysis?.detectedLanguage)
+    : 'English';
+
   const handleAnalyze = async () => {
     setAnalyzing(true);
     try {
       const res = await api.analyzeReview(selectedReview.id);
       updateReviewInState(res.review);
+      if (res.review.aiDraftReply) {
+        setDraftText(res.review.aiDraftReply);
+      }
       pushToast({
         type: 'success',
         title: res.usedLiveGemini ? 'Analyzed with Gemini AI' : 'AI Review Analysis Complete',
@@ -97,15 +110,17 @@ export function ReviewAnalysisPage() {
       const res = await api.generateReply(selectedReview.id, {
         tone,
         matchCustomerLanguage: matchCustomerLang,
+        replyLanguage: replyLangOverride === 'auto' ? undefined : replyLangOverride,
       });
       updateReviewInState(res.review);
       setDraftText(res.review.aiDraftReply || '');
+      const shownLang = replyLangOverride === 'auto' ? detectedScriptLang : replyLangOverride;
       pushToast({
         type: 'success',
-        title: `Generated Safe ${res.languageUsed} Reply`,
+        title: `Generated Safe ${shownLang} Reply`,
         description: res.usedLiveGemini
           ? 'Crafted safely via Gemini API (no fabricated refunds/promises).'
-          : 'Drafted in customer language with zero fabricated refunds or promises (Demo Mode).',
+          : 'Drafted in customer language with zero fabricated refunds or promises.',
       });
     } catch (err) {
       pushToast({
@@ -172,9 +187,14 @@ export function ReviewAnalysisPage() {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleConvertTask = async () => {
+  const handleConvertTask = async (actionOverride?: {
+    problemDescription: string;
+    suggestedSolution: string;
+    department: string;
+    priority: 'critical' | 'high' | 'medium' | 'low';
+  }) => {
     try {
-      const rec = analysis?.recommendedActions?.[0];
+      const rec = actionOverride || analysis?.recommendedActions?.[0];
       const { task } = await api.createTask({
         reviewId: selectedReview.id,
         reviewerName: selectedReview.reviewerName,
@@ -372,13 +392,25 @@ export function ReviewAnalysisPage() {
               {analysis.recommendedActions.length > 0 && (
                 <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] p-3.5 sm:col-span-2">
                   <p className="text-[11px] font-semibold text-[#0F766E]">
-                    Recommended Business Actions
+                    Recommended Business Actions ({analysis.recommendedActions.length})
                   </p>
                   <div className="mt-2 space-y-2">
                     {analysis.recommendedActions.map((act, i) => (
-                      <div key={i} className="text-xs text-[#374151]">
-                        <span className="font-semibold text-[#111827]">[{act.department}]</span>{' '}
-                        {act.suggestedSolution}
+                      <div
+                        key={i}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 border border-[#CCFBF1] px-3 py-2 text-xs text-[#374151]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-[#111827]">[{act.department}]</span>{' '}
+                          {act.suggestedSolution}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleConvertTask(act)}
+                          className="shrink-0 rounded-lg border border-[#99F6E4] bg-[#E6F6F3] px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#CCFBF1]"
+                        >
+                          + Add Task
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -413,14 +445,40 @@ export function ReviewAnalysisPage() {
                 <option value="concise_polite">Tone: Concise &amp; Polite</option>
               </select>
 
+              <select
+                value={replyLangOverride}
+                onChange={(e) => setReplyLangOverride(e.target.value as 'auto' | ReplyTargetLanguage)}
+                className="rounded-xl border border-[#EAECEF] bg-white px-3 py-1.5 text-xs font-medium text-[#374151]"
+                aria-label="Reply language"
+              >
+                <option value="auto">
+                  {matchCustomerLang ? `Auto (${detectedScriptLang})` : 'English (Fixed)'}
+                </option>
+                <option value="English">Reply: English</option>
+                <option value="Hinglish">Reply: Hinglish</option>
+                <option value="Hindi">Reply: Hindi</option>
+                <option value="Tamil">Reply: Tamil</option>
+                <option value="Telugu">Reply: Telugu</option>
+                <option value="Kannada">Reply: Kannada</option>
+                <option value="Marathi">Reply: Marathi</option>
+                <option value="Bengali">Reply: Bengali</option>
+                <option value="Gujarati">Reply: Gujarati</option>
+                <option value="Spanish">Reply: Spanish</option>
+                <option value="Arabic">Reply: Arabic</option>
+              </select>
+
               <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAECEF] bg-[#FAFAFC] px-3 py-1.5 text-xs font-medium text-[#374151] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={matchCustomerLang}
-                  onChange={(e) => setMatchCustomerLang(e.target.checked)}
+                  onChange={(e) => {
+                    setMatchCustomerLang(e.target.checked);
+                    if (!e.target.checked) setReplyLangOverride('English');
+                    else setReplyLangOverride('auto');
+                  }}
                   className="accent-[#0D9488]"
                 />
-                Match Language ({analysis?.detectedLanguage || 'Auto'})
+                Match Customer Language
               </label>
 
               <button

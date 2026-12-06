@@ -191,7 +191,12 @@ export interface DashboardSummary {
   }>;
 }
 
-export type QrFeedbackType = 'voice' | 'written';
+export type QrFeedbackType = 'voice' | 'written' | 'guided';
+
+export interface QrExperienceSelection {
+  label: string;
+  sentiment: 'positive' | 'neutral' | 'negative';
+}
 
 export interface QrCampaign {
   id: string;
@@ -218,6 +223,9 @@ export interface QrVoiceSubmission {
   campaignName: string;
   feedbackType: QrFeedbackType;
   originalLanguage: string;
+  emotion?: string;
+  experienceTags?: QrExperienceSelection[];
+  rating?: number;
   transcription?: string;
   feedbackText: string;
   customerName?: string;

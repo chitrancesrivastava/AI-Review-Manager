@@ -7,11 +7,13 @@ import type {
   DetectedLanguage,
   GoogleConnectionStatus,
   QrCampaign,
+  QrExperienceSelection,
   QrFeedbackType,
   QrVoiceSubmission,
   SyncLog,
   WeeklyReport,
 } from '../../shared/types';
+import type { ReplyTargetLanguage } from '../../shared/reviewAnalyzer';
 import { localEngine } from './localEngine';
 import { getSupabaseClient } from './supabaseClient';
 import { supabaseWorkspace } from './supabaseWorkspace';
@@ -148,7 +150,12 @@ export const api = {
 
   generateReply: async (
     id: string,
-    options?: { tone?: string; matchCustomerLanguage?: boolean; customGuidance?: string }
+    options?: {
+      tone?: string;
+      matchCustomerLanguage?: boolean;
+      replyLanguage?: ReplyTargetLanguage;
+      customGuidance?: string;
+    }
   ): Promise<{ review: CustomerReview; languageUsed: DetectedLanguage; usedLiveGemini: boolean }> => {
     if (await isSupabaseSessionActive()) {
       return supabaseWorkspace.generateReply(id, options);
@@ -281,10 +288,29 @@ export const api = {
     return supabaseWorkspace.recordQrScan(slug);
   },
 
+  generateCustomerQrReview: async (payload: {
+    slug: string;
+    businessName: string;
+    businessType?: string;
+    emotion: string;
+    rating: number;
+    experiences: QrExperienceSelection[];
+    language: 'English' | 'Hindi' | 'Hinglish';
+    variation?: number;
+  }): Promise<{ reviewText: string; usedLiveGemini: boolean }> => {
+    if (payload.slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.generateCustomerQrReview(payload);
+    }
+    return supabaseWorkspace.generateCustomerQrReview(payload);
+  },
+
   submitPublicQrFeedback: async (payload: {
     campaign: QrCampaign;
     feedbackType: QrFeedbackType;
     originalLanguage: string;
+    emotion?: string;
+    experienceTags?: QrExperienceSelection[];
+    rating?: number;
     transcription?: string;
     feedbackText: string;
     customerName?: string;
@@ -294,6 +320,17 @@ export const api = {
       return localEngine.submitPublicQrFeedback(payload);
     }
     return supabaseWorkspace.submitPublicQrFeedback(payload);
+  },
+
+  updateQrSubmissionFeedback: async (
+    slug: string,
+    submissionId: string,
+    feedbackText: string
+  ): Promise<void> => {
+    if (slug.startsWith('demo-') || !getSupabaseClient()) {
+      return localEngine.updateQrSubmissionFeedback(submissionId, feedbackText);
+    }
+    return supabaseWorkspace.updateQrSubmissionFeedback(submissionId, feedbackText);
   },
 
   markQrContinuedToGoogle: async (slug: string, submissionId: string): Promise<void> => {
@@ -306,12 +343,13 @@ export const api = {
   promoteQrSubmissionToReview: async (
     slug: string,
     submissionId: string,
-    rating = 5
+    rating = 5,
+    feedbackText?: string
   ): Promise<void> => {
     if (slug.startsWith('demo-') || !getSupabaseClient()) {
-      await localEngine.promoteQrSubmissionToReview(submissionId, rating);
+      await localEngine.promoteQrSubmissionToReview(submissionId, rating, feedbackText);
       return;
     }
-    await supabaseWorkspace.promoteQrSubmissionToReview(submissionId, rating);
+    await supabaseWorkspace.promoteQrSubmissionToReview(submissionId, rating, feedbackText);
   },
 };

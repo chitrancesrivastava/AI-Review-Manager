@@ -24,6 +24,8 @@ import {
   ScanLine,
   Send,
   ShieldCheck,
+  Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -76,7 +78,7 @@ export function QrVoiceReviewsPage() {
   const [savingLink, setSavingLink] = useState(false);
   const [promotingId, setPromotingId] = useState<string | null>(null);
 
-  const [typeFilter, setTypeFilter] = useState<'all' | 'voice' | 'written'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'guided' | 'voice' | 'written'>('all');
   const [langFilter, setLangFilter] = useState<string>('all');
 
   const publicQrUrl = activeCampaign
@@ -310,12 +312,17 @@ export function QrVoiceReviewsPage() {
     }
   };
 
-  const handlePromoteSubmission = async (subId: string, campaignId: string) => {
+  const handlePromoteSubmission = async (
+    subId: string,
+    campaignId: string,
+    subRating?: number,
+    feedbackText?: string
+  ) => {
     const camp = campaigns.find((c) => c.id === campaignId) || activeCampaign;
     if (!camp) return;
     setPromotingId(subId);
     try {
-      await api.promoteQrSubmissionToReview(camp.slug, subId, 5);
+      await api.promoteQrSubmissionToReview(camp.slug, subId, subRating ?? 5, feedbackText);
       await refresh();
       pushToast({
         type: 'success',
@@ -740,6 +747,7 @@ export function QrVoiceReviewsPage() {
               className="rounded-xl border border-[#DCECE8] bg-white px-3 py-1.5 text-xs font-medium text-[#334155]"
             >
               <option value="all">All Types</option>
+              <option value="guided">Guided AI</option>
               <option value="voice">Voice Only</option>
               <option value="written">Written Only</option>
             </select>
@@ -772,18 +780,41 @@ export function QrVoiceReviewsPage() {
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         sub.feedbackType === 'voice'
                           ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : sub.feedbackType === 'guided'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
                       }`}
                     >
-                      {sub.feedbackType === 'voice' ? <Mic size={11} /> : <PenLine size={11} />}
-                      {sub.feedbackType === 'voice' ? 'Voice Review' : 'Written Review'}
+                      {sub.feedbackType === 'voice' ? (
+                        <Mic size={11} />
+                      ) : sub.feedbackType === 'guided' ? (
+                        <Sparkles size={11} />
+                      ) : (
+                        <PenLine size={11} />
+                      )}
+                      {sub.feedbackType === 'voice'
+                        ? 'Voice Review'
+                        : sub.feedbackType === 'guided'
+                          ? 'Guided AI Review'
+                          : 'Written Review'}
                     </span>
                     <span className="rounded-full bg-[#E6F6F3] border border-[#99F6E4] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F766E]">
                       {sub.originalLanguage}
                     </span>
+                    {sub.emotion && (
+                      <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#334155]">
+                        {sub.emotion}
+                      </span>
+                    )}
+                    {typeof sub.rating === 'number' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                        <Star size={10} className="fill-amber-400 text-amber-400" />
+                        {sub.rating}/5
+                      </span>
+                    )}
                     {sub.continuedToGoogle && (
                       <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        Clicked Submit Your Reviews
+                        Continued to Google
                       </span>
                     )}
                     <span className="text-xs font-semibold text-[#0F172A]">
@@ -795,7 +826,14 @@ export function QrVoiceReviewsPage() {
                     <button
                       type="button"
                       disabled={promotingId === sub.id}
-                      onClick={() => void handlePromoteSubmission(sub.id, sub.campaignId)}
+                      onClick={() =>
+                        void handlePromoteSubmission(
+                          sub.id,
+                          sub.campaignId,
+                          sub.rating,
+                          sub.feedbackText
+                        )
+                      }
                       className="inline-flex items-center gap-1 rounded-lg border border-[#BCE3DC] bg-[#F3FAF8] px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-[#E6F6F3] disabled:opacity-50"
                       title="Upload directly into Business Reviews page"
                     >
@@ -814,6 +852,26 @@ export function QrVoiceReviewsPage() {
                 </div>
 
                 <p className="text-sm text-[#0F172A] leading-relaxed">{sub.feedbackText}</p>
+
+                {Array.isArray(sub.experienceTags) && sub.experienceTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {sub.experienceTags.map((tag, idx) => (
+                      <span
+                        key={`${tag.label}-${idx}`}
+                        className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${
+                          tag.sentiment === 'negative'
+                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                            : tag.sentiment === 'neutral'
+                              ? 'border-slate-200 bg-slate-50 text-slate-600'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {tag.sentiment === 'negative' ? '👎 ' : tag.sentiment === 'positive' ? '👍 ' : ''}
+                        {tag.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {sub.transcription && sub.transcription !== sub.feedbackText && (
                   <div className="rounded-xl bg-[#F3FAF8] border border-[#DCECE8] px-3 py-2 text-[11px] text-[#475569]">

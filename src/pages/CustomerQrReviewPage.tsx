@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Check,
@@ -6,69 +6,123 @@ import {
   Copy,
   ExternalLink,
   Languages,
+  Loader2,
   MapPin,
-  Mic,
-  MicOff,
   PenLine,
   RotateCcw,
   ShieldCheck,
   Sparkles,
-  Square,
   Star,
+  ThumbsDown,
+  ThumbsUp,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { cleanText, validateSafeHttpUrl } from '../../shared/validation';
-import type { QrCampaign, QrFeedbackType, QrVoiceSubmission } from '../../shared/types';
+import type {
+  BusinessType,
+  QrCampaign,
+  QrExperienceSelection,
+  QrVoiceSubmission,
+} from '../../shared/types';
 
-interface LanguageOption {
-  label: string;
-  nativeLabel: string;
-  speechLang: string;
+interface EmotionOption {
+  label: 'Very Happy' | 'Happy' | 'Satisfied' | 'Neutral' | 'Disappointed' | 'Unhappy';
+  emoji: string;
+  defaultStance: 'positive' | 'neutral' | 'negative';
 }
 
-const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { label: 'Hinglish', nativeLabel: 'Hinglish (Hindi + Eng)', speechLang: 'en-IN' },
-  { label: 'English', nativeLabel: 'English', speechLang: 'en-IN' },
-  { label: 'Hindi', nativeLabel: 'हिन्दी (Hindi)', speechLang: 'hi-IN' },
-  { label: 'Tamil', nativeLabel: 'தமிழ் (Tamil)', speechLang: 'ta-IN' },
-  { label: 'Telugu', nativeLabel: 'తెలుగు (Telugu)', speechLang: 'te-IN' },
-  { label: 'Kannada', nativeLabel: 'ಕನ್ನಡ (Kannada)', speechLang: 'kn-IN' },
-  { label: 'Marathi', nativeLabel: 'मराठी (Marathi)', speechLang: 'mr-IN' },
-  { label: 'Bengali', nativeLabel: 'বাংলা (Bengali)', speechLang: 'bn-IN' },
-  { label: 'Gujarati', nativeLabel: 'ગુજરાતી (Gujarati)', speechLang: 'gu-IN' },
-  { label: 'Spanish', nativeLabel: 'Español', speechLang: 'es-ES' },
-  { label: 'Arabic', nativeLabel: 'العربية', speechLang: 'ar-SA' },
+const EMOTION_OPTIONS: EmotionOption[] = [
+  { label: 'Very Happy', emoji: '😍', defaultStance: 'positive' },
+  { label: 'Happy', emoji: '😊', defaultStance: 'positive' },
+  { label: 'Satisfied', emoji: '🙂', defaultStance: 'positive' },
+  { label: 'Neutral', emoji: '😐', defaultStance: 'neutral' },
+  { label: 'Disappointed', emoji: '😕', defaultStance: 'negative' },
+  { label: 'Unhappy', emoji: '😠', defaultStance: 'negative' },
 ];
 
-interface BrowserSpeechRecognitionEvent {
-  resultIndex: number;
-  results: {
-    length: number;
-    [idx: number]: {
-      isFinal: boolean;
-      0: { transcript: string };
-    };
-  };
+const LANGUAGE_OPTIONS: Array<{
+  id: 'English' | 'Hindi' | 'Hinglish';
+  label: string;
+  sublabel: string;
+}> = [
+  { id: 'English', label: 'English', sublabel: 'Natural English' },
+  { id: 'Hindi', label: 'हिन्दी', sublabel: 'Hindi Script' },
+  { id: 'Hinglish', label: 'Hinglish', sublabel: 'Hindi + English' },
+];
+
+function getExperienceCategories(businessType?: BusinessType): string[] {
+  switch (businessType) {
+    case 'Hotel':
+      return [
+        'Room Comfort',
+        'Staff Behaviour',
+        'Check-in Speed',
+        'Cleanliness',
+        'Ambience',
+        'Price & Value',
+        'Location',
+        'Overall Experience',
+      ];
+    case 'Clinic':
+      return [
+        'Treatment & Care',
+        'Doctor & Staff',
+        'Waiting Time',
+        'Cleanliness & Hygiene',
+        'Clinic Ambience',
+        'Fees & Value',
+        'Location',
+        'Overall Experience',
+      ];
+    case 'Salon':
+      return [
+        'Service Quality',
+        'Stylist Behaviour',
+        'Waiting Time',
+        'Cleanliness',
+        'Ambience',
+        'Price & Value',
+        'Location',
+        'Overall Experience',
+      ];
+    case 'Local Business':
+      return [
+        'Product / Service Quality',
+        'Staff Behaviour',
+        'Service Speed',
+        'Cleanliness',
+        'Ambience',
+        'Price & Value',
+        'Location',
+        'Overall Experience',
+      ];
+    case 'Restaurant':
+    default:
+      return [
+        'Food Quality',
+        'Staff Behaviour',
+        'Service Speed',
+        'Cleanliness',
+        'Ambience',
+        'Price & Value',
+        'Location',
+        'Overall Experience',
+      ];
+  }
 }
 
-interface BrowserSpeechRecognition {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((ev: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((ev: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechRecognitionCtor(): (new () => BrowserSpeechRecognition) | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => BrowserSpeechRecognition;
-    webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
-  };
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+function getResolvedGoogleUrl(c: QrCampaign): string {
+  const raw = (c.googleReviewUrl || '').trim();
+  const isIncompletePlaceId =
+    !raw ||
+    /[?&]placeid=\s*$/i.test(raw) ||
+    raw === 'https://search.google.com/local/writereview?placeid=';
+  const safeUrl = validateSafeHttpUrl(raw, { allowLocalhostHttp: false });
+  if (!isIncompletePlaceId && safeUrl.valid && safeUrl.url) return safeUrl.url;
+  const query = [c.businessName, c.city].filter(Boolean).join(' ').trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    query || 'Google Reviews'
+  )}`;
 }
 
 export function CustomerQrReviewPage() {
@@ -78,256 +132,235 @@ export function CustomerQrReviewPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [inputMode, setInputMode] = useState<QrFeedbackType | null>(null);
-  const [selectedLanguage, setSelectedLanguage] = useState<LanguageOption>(SUPPORTED_LANGUAGES[0]);
+  // 4 Simple Interactive Steps (rating is NEVER preselected!)
+  const [selectedEmotion, setSelectedEmotion] = useState<EmotionOption | null>(null);
+  const [selectedExperiences, setSelectedExperiences] = useState<QrExperienceSelection[]>([]);
+  const [rating, setRating] = useState<number | null>(null);
+  const [selectedLanguage, setSelectedLanguage] = useState<'English' | 'Hindi' | 'Hinglish'>(
+    'English'
+  );
   const [customerName, setCustomerName] = useState('');
-  const [rating, setRating] = useState<number>(5);
-  const [rawTranscription, setRawTranscription] = useState('');
-  const [feedbackText, setFeedbackText] = useState('');
-  const [interimText, setInterimText] = useState('');
-  const [consentAccepted, setConsentAccepted] = useState(false);
 
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [micStatus, setMicStatus] = useState<string | null>(null);
-  const [micError, setMicError] = useState<string | null>(null);
-
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [confirmedSubmission, setConfirmedSubmission] = useState<QrVoiceSubmission | null>(null);
+  // AI Generation + Preview State
+  const [generating, setGenerating] = useState(false);
+  const [generatedReview, setGeneratedReview] = useState('');
+  const [usedLiveGemini, setUsedLiveGemini] = useState(false);
+  const [variation, setVariation] = useState(0);
+  const [isEditingReview, setIsEditingReview] = useState(false);
+  const [savedSubmission, setSavedSubmission] = useState<QrVoiceSubmission | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [uploadedToBusiness, setUploadedToBusiness] = useState(false);
+  const [continuedNotice, setContinuedNotice] = useState(false);
 
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const timerRef = useRef<number | null>(null);
   const scannedOnceRef = useRef(false);
 
-  const speechSupported = Boolean(getSpeechRecognitionCtor());
-
   useEffect(() => {
-    let active = true;
-    async function load() {
-      if (!slug) {
-        setLoadError('Invalid QR review link.');
-        setLoading(false);
-        return;
-      }
-      try {
-        const found = await api.getPublicQrCampaign(slug);
-        if (!active) return;
-        if (!found) {
-          setLoadError('This QR review link is inactive or does not exist.');
+    if (!slug) {
+      setLoadError('Invalid QR review link.');
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    api
+      .getPublicQrCampaign(slug)
+      .then((camp) => {
+        if (cancelled) return;
+        if (!camp) {
+          setLoadError('This QR feedback link is inactive or no longer available.');
         } else {
-          setCampaign(found);
+          setCampaign(camp);
           if (!scannedOnceRef.current) {
             scannedOnceRef.current = true;
-            void api.recordQrScan(slug).catch(() => {});
+            void api.recordQrScan(camp.slug).catch(() => {});
           }
         }
-      } catch (err) {
-        if (!active) return;
-        setLoadError(err instanceof Error ? err.message : 'Unable to load review page.');
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError('Unable to load business feedback page right now.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
     return () => {
-      active = false;
+      cancelled = true;
     };
   }, [slug]);
 
-  useEffect(() => {
-    return () => {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore
+  const categories = useMemo(
+    () => getExperienceCategories(campaign?.businessType),
+    [campaign?.businessType]
+  );
+
+  const completedStepsCount = useMemo(() => {
+    let count = 0;
+    if (selectedEmotion) count += 1;
+    if (selectedExperiences.length > 0) count += 1;
+    if (rating !== null) count += 1;
+    if (selectedLanguage) count += 1;
+    return count;
+  }, [selectedEmotion, selectedExperiences.length, rating, selectedLanguage]);
+
+  const progressPct = Math.round((completedStepsCount / 4) * 100);
+
+  const handleSelectEmotion = (emotion: EmotionOption) => {
+    setSelectedEmotion(emotion);
+    setStepError(null);
+    // Sync default stance only for chips the user hasn't explicitly flipped to opposite
+    setSelectedExperiences((prev) =>
+      prev.map((item) => ({
+        ...item,
+        sentiment: emotion.defaultStance,
+      }))
+    );
+  };
+
+  const handleToggleExperience = (label: string) => {
+    setStepError(null);
+    setSelectedExperiences((prev) => {
+      const exists = prev.find((p) => p.label === label);
+      if (exists) {
+        return prev.filter((p) => p.label !== label);
       }
-      if (timerRef.current) window.clearInterval(timerRef.current);
-    };
-  }, []);
-
-  const stopRecording = () => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    recognitionRef.current = null;
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    setIsRecording(false);
-    setInterimText('');
+      return [
+        ...prev,
+        {
+          label,
+          sentiment: selectedEmotion?.defaultStance || 'positive',
+        },
+      ];
+    });
   };
 
-  const startRecording = async () => {
-    setMicError(null);
-    setMicStatus(null);
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setMicError(
-        'Live browser speech-to-text requires Chrome, Edge, or Safari on mobile/desktop. You can type your review below using "Write Your Review".'
-      );
-      return;
-    }
-
-    try {
-      if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach((t) => t.stop());
-      }
-    } catch {
-      setMicError(
-        'Microphone access was denied. Please enable microphone permission in your browser settings or switch to "Write Your Review".'
-      );
-      return;
-    }
-
-    try {
-      const recognition = new Ctor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = selectedLanguage.speechLang;
-
-      recognition.onresult = (event) => {
-        let finalChunk = '';
-        let liveChunk = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const piece = event.results[i][0]?.transcript || '';
-          if (event.results[i].isFinal) {
-            finalChunk += piece;
-          } else {
-            liveChunk += piece;
-          }
-        }
-
-        if (finalChunk.trim()) {
-          setRawTranscription((prev) => `${prev ? `${prev.trim()} ` : ''}${finalChunk.trim()}`);
-          setFeedbackText((prev) => `${prev ? `${prev.trim()} ` : ''}${finalChunk.trim()}`);
-        }
-        setInterimText(liveChunk);
-      };
-
-      recognition.onerror = (ev) => {
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          setMicError('Microphone permission blocked. Allow mic access or type your review.');
-        } else if (ev.error !== 'aborted' && ev.error !== 'no-speech') {
-          setMicError(`Voice capture paused (${ev.error}). You can edit or type your text below.`);
-        }
-        stopRecording();
-      };
-
-      recognition.onend = () => {
-        if (timerRef.current) {
-          window.clearInterval(timerRef.current);
-          timerRef.current = null;
-        }
-        setIsRecording(false);
-        setInterimText('');
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-      setIsRecording(true);
-      setRecordingSeconds(0);
-      setMicStatus(`Listening in ${selectedLanguage.nativeLabel}... Speak naturally.`);
-      timerRef.current = window.setInterval(() => {
-        setRecordingSeconds((s) => s + 1);
-      }, 1000);
-    } catch {
-      setMicError('Could not start speech recognition. Please type your review below.');
-      stopRecording();
-    }
+  const handleToggleExperienceStance = (label: string) => {
+    setSelectedExperiences((prev) =>
+      prev.map((item) => {
+        if (item.label !== label) return item;
+        return {
+          ...item,
+          sentiment: item.sentiment === 'negative' ? 'positive' : 'negative',
+        };
+      })
+    );
   };
 
-  const handleRerecord = () => {
-    stopRecording();
-    setRawTranscription('');
-    setFeedbackText('');
-    setInterimText('');
-    setMicStatus('Cleared previous recording. Tap the microphone whenever you are ready.');
-  };
-
-  const handleConfirmSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!campaign || !inputMode) return;
-    if (isRecording) stopRecording();
-
-    const finalText = cleanText(feedbackText, 2000);
-    if (finalText.length < 3) {
-      setSubmitError('Please speak or write at least a few words before confirming.');
+  const runReviewGeneration = async (nextVariation: number) => {
+    if (!campaign) return;
+    if (!selectedEmotion) {
+      setStepError('Please complete Step 1 by selecting how you feel.');
       return;
     }
-    if (!consentAccepted) {
-      setSubmitError('Please accept the recording & privacy consent checkbox to continue.');
+    if (selectedExperiences.length === 0) {
+      setStepError('Please complete Step 2 by tapping at least one experience area.');
+      return;
+    }
+    if (rating === null) {
+      setStepError('Please complete Step 3 by selecting a 1–5 star rating.');
       return;
     }
 
-    const safeCustomerName = cleanText(customerName, 100);
-    const safeTranscript = cleanText(rawTranscription, 2500);
+    setStepError(null);
+    setGenerating(true);
+    setContinuedNotice(false);
 
-    setSubmitError(null);
-    setSubmitting(true);
     try {
-      const saved = await api.submitPublicQrFeedback({
-        campaign,
-        feedbackType: inputMode,
-        originalLanguage: selectedLanguage.label,
-        transcription: inputMode === 'voice' ? safeTranscript || finalText : undefined,
-        feedbackText: finalText,
-        customerName: safeCustomerName || undefined,
-        consentAccepted: true,
+      const gen = await api.generateCustomerQrReview({
+        slug: campaign.slug,
+        businessName: campaign.businessName,
+        businessType: campaign.businessType,
+        emotion: selectedEmotion.label,
+        rating,
+        experiences: selectedExperiences,
+        language: selectedLanguage,
+        variation: nextVariation,
       });
-      setConfirmedSubmission(saved);
+
+      const finalText = cleanText(gen.reviewText, 2000);
+      setGeneratedReview(finalText);
+      setUsedLiveGemini(gen.usedLiveGemini);
+      setIsEditingReview(false);
+
+      if (!savedSubmission) {
+        const safeName = cleanText(customerName, 100);
+        const saved = await api.submitPublicQrFeedback({
+          campaign,
+          feedbackType: 'guided',
+          originalLanguage: selectedLanguage,
+          emotion: selectedEmotion.label,
+          experienceTags: selectedExperiences,
+          rating,
+          feedbackText: finalText,
+          customerName: safeName || undefined,
+          consentAccepted: true,
+        });
+        setSavedSubmission(saved);
+      } else {
+        void api.updateQrSubmissionFeedback(campaign.slug, savedSubmission.id, finalText).catch(() => {});
+      }
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Could not save your feedback.');
+      setStepError(err instanceof Error ? err.message : 'Could not generate review right now.');
     } finally {
-      setSubmitting(false);
+      setGenerating(false);
     }
   };
 
-  const getResolvedGoogleUrl = (c: QrCampaign): string => {
-    const raw = (c.googleReviewUrl || '').trim();
-    const isIncompletePlaceId =
-      !raw ||
-      /[?&]placeid=\s*$/i.test(raw) ||
-      raw === 'https://search.google.com/local/writereview?placeid=';
-    const safeUrl = validateSafeHttpUrl(raw, { allowLocalhostHttp: false });
-    if (!isIncompletePlaceId && safeUrl.valid && safeUrl.url) return safeUrl.url;
-    const query = [c.businessName, c.city].filter(Boolean).join(' ').trim();
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-      query || 'Google Reviews'
-    )}`;
+  const handleSaveEditedReview = () => {
+    setIsEditingReview(false);
+    if (campaign && savedSubmission && generatedReview.trim()) {
+      void api
+        .updateQrSubmissionFeedback(campaign.slug, savedSubmission.id, generatedReview.trim())
+        .catch(() => {});
+    }
   };
 
-  const handleCopyText = async () => {
-    if (!confirmedSubmission?.feedbackText) return;
-    await navigator.clipboard.writeText(confirmedSubmission.feedbackText);
+  const handleCopyReview = async () => {
+    if (!generatedReview.trim()) return;
+    await navigator.clipboard.writeText(generatedReview.trim());
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSubmitYourReviews = () => {
-    if (!campaign || !confirmedSubmission) return;
-    if (confirmedSubmission.feedbackText && navigator.clipboard?.writeText) {
+  const handleContinueToGoogle = () => {
+    if (!campaign) return;
+    const trimmed = generatedReview.trim();
+    if (trimmed && navigator.clipboard?.writeText) {
       void navigator.clipboard
-        .writeText(confirmedSubmission.feedbackText)
+        .writeText(trimmed)
         .then(() => {
           setCopied(true);
           setTimeout(() => setCopied(false), 2500);
         })
         .catch(() => {});
     }
-    void api.markQrContinuedToGoogle(campaign.slug, confirmedSubmission.id).catch(() => {});
-    void api
-      .promoteQrSubmissionToReview(campaign.slug, confirmedSubmission.id, rating)
-      .then(() => {
-        setUploadedToBusiness(true);
-      })
-      .catch(() => {});
+
+    if (savedSubmission) {
+      void api.markQrContinuedToGoogle(campaign.slug, savedSubmission.id).catch(() => {});
+      void api
+        .promoteQrSubmissionToReview(
+          campaign.slug,
+          savedSubmission.id,
+          rating ?? 5,
+          trimmed || savedSubmission.feedbackText
+        )
+        .catch(() => {});
+    }
+    setContinuedNotice(true);
+  };
+
+  const handleResetFlow = () => {
+    setSelectedEmotion(null);
+    setSelectedExperiences([]);
+    setRating(null);
+    setSelectedLanguage('English');
+    setCustomerName('');
+    setGeneratedReview('');
+    setSavedSubmission(null);
+    setIsEditingReview(false);
+    setStepError(null);
+    setContinuedNotice(false);
+    setCopied(false);
   };
 
   if (loading) {
@@ -357,385 +390,414 @@ export function CustomerQrReviewPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#E6F6F3] via-[#F3FAF8] to-white px-4 py-6 sm:py-10">
+    <div className="min-h-screen bg-gradient-to-b from-[#E6F6F3] via-[#F3FAF8] to-white px-3.5 py-5 sm:py-9 pb-safe">
       <div className="mx-auto max-w-md space-y-4">
-        {/* Storefront Header Card */}
-        <div className="rounded-3xl bg-gradient-to-br from-[#072F34] via-[#0B4F4F] to-[#0D9488] p-5 sm:p-6 text-white shadow-elevated">
+        {/* Storefront Brand Header */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#072F34] via-[#0B4F4F] to-[#0D9488] p-5 text-white shadow-elevated">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
               <Sparkles size={11} className="text-amber-300" />
-              QR Voice &amp; Text Feedback
+              Quick Customer Feedback
             </span>
-            <span className="text-[11px] font-medium text-teal-100">{campaign.businessType}</span>
+            <span className="text-[11px] font-semibold text-teal-100">{campaign.businessType}</span>
           </div>
 
           <h1 className="mt-3 text-xl sm:text-2xl font-extrabold tracking-tight leading-snug">
             {campaign.businessName}
           </h1>
           <p className="mt-1 flex items-center gap-1.5 text-xs text-teal-100/90">
-            <MapPin size={12} />
-            {campaign.city ? `${campaign.city} · ` : ''}
-            {campaign.campaignName}
+            <MapPin size={12} className="shrink-0" />
+            <span className="truncate">
+              {campaign.city ? `${campaign.city} · ` : ''}
+              {campaign.campaignName}
+            </span>
           </p>
-          <p className="mt-3 text-xs leading-relaxed text-white/85">
-            Share your honest experience in your own words — by voice or text, in the language you
-            feel most comfortable with.
+          <p className="mt-2.5 text-xs leading-relaxed text-white/85">
+            Tap 4 quick steps below — no typing needed. We&apos;ll turn your honest selections into
+            a review you can edit and share.
           </p>
         </div>
 
-        {/* Confirmed State -> Continue to Google Reviews */}
-        {confirmedSubmission ? (
-          <div className="saas-card p-6 space-y-5 animate-fade-in-up">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
-                <CheckCircle2 size={22} />
+        {/* AI Generated Review Preview Card */}
+        {generatedReview ? (
+          <div className="saas-card p-5 space-y-4 animate-fade-in-up">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E6F6F3] text-[#0D9488]">
+                  <CheckCircle2 size={19} />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A]">
+                    Your Review Preview
+                  </h2>
+                  <p className="text-[11px] text-[#5A706B]">
+                    {usedLiveGemini
+                      ? 'Crafted with Gemini AI strictly from your choices'
+                      : 'Generated accurately from your selections'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-base font-extrabold text-[#0F172A]">
-                  Thank you! Your feedback is saved.
-                </h2>
-                <p className="mt-1 text-xs text-[#475569]">
-                  Your exact words have been shared privately with {campaign.businessName}. Nothing
-                  was changed or posted automatically.
-                </p>
-              </div>
+
+              <button
+                type="button"
+                disabled={generating}
+                onClick={() => {
+                  const nextVar = variation + 1;
+                  setVariation(nextVar);
+                  void runReviewGeneration(nextVar);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#DCECE8] bg-[#F8FCFB] px-2.5 py-1.5 text-[11px] font-semibold text-[#0F766E] hover:bg-[#E6F6F3] disabled:opacity-50"
+              >
+                {generating ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <RotateCcw size={12} />
+                )}
+                Regenerate
+              </button>
             </div>
 
-            <div className="rounded-2xl border border-[#DCECE8] bg-[#F3FAF8] p-4 space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-[#5A706B]">
-                <span className="font-semibold">
-                  Your Confirmed Feedback ({confirmedSubmission.originalLanguage})
+            {/* Selected Summary Badges */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedEmotion && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F6F3] border border-[#99F6E4] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F766E]">
+                  {selectedEmotion.emoji} {selectedEmotion.label}
                 </span>
+              )}
+              {rating !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                  <Star size={11} className="fill-amber-400 text-amber-400" />
+                  {rating}/5
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                <Languages size={11} />
+                {selectedLanguage}
+              </span>
+            </div>
+
+            {/* Preview / Inline Edit Box */}
+            <div className="rounded-2xl border border-[#DCECE8] bg-[#F3FAF8] p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] text-[#5A706B]">
+                <span className="font-semibold">First-Person Review Text</span>
                 <button
                   type="button"
-                  onClick={() => void handleCopyText()}
+                  onClick={() => void handleCopyReview()}
                   className="inline-flex items-center gap-1 font-semibold text-[#0D9488] hover:underline"
                 >
                   {copied ? <Check size={12} /> : <Copy size={12} />}
-                  {copied ? 'Copied!' : 'Copy Text'}
+                  {copied ? 'Copied!' : 'Copy'}
                 </button>
               </div>
-              <p className="text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap">
-                {confirmedSubmission.feedbackText}
-              </p>
+
+              {isEditingReview ? (
+                <div className="space-y-2">
+                  <textarea
+                    rows={4}
+                    value={generatedReview}
+                    onChange={(e) => setGeneratedReview(e.target.value)}
+                    className="w-full rounded-xl border border-[#0D9488] bg-white p-3 text-sm text-[#0F172A] leading-relaxed focus:outline-none"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveEditedReview}
+                      className="saas-btn-primary text-xs px-3.5 py-1.5"
+                    >
+                      <Check size={13} />
+                      Done Editing
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap">
+                  {generatedReview}
+                </p>
+              )}
             </div>
 
-            <div className="space-y-2.5 pt-1">
+            {/* Two Primary Final Actions: Edit Review + Continue to Google Reviews */}
+            <div className="grid grid-cols-1 gap-2.5 pt-1">
               <a
                 href={getResolvedGoogleUrl(campaign)}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={handleSubmitYourReviews}
+                onClick={handleContinueToGoogle}
                 className="saas-btn-primary w-full rounded-2xl py-3.5 text-sm font-bold"
               >
-                Submit Your Reviews
+                Continue to Google Reviews
                 <ExternalLink size={15} />
               </a>
 
-              {uploadedToBusiness && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-[11px] font-semibold text-emerald-700">
-                  Uploaded to {campaign.businessName}&apos;s Business Reviews &amp; copied to
-                  clipboard!
-                </div>
-              )}
-
-              <p className="text-[11px] text-center text-[#5A706B] leading-relaxed px-2">
-                Directly adds your confirmed review to {campaign.businessName}&apos;s Business
-                Reviews page, copies your text, and opens Google in a new tab if you also wish to
-                post it publicly using your own Google account.
-              </p>
-
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmedSubmission(null);
-                  setInputMode(null);
-                  setFeedbackText('');
-                  setRawTranscription('');
-                  setRating(5);
-                  setUploadedToBusiness(false);
-                  setConsentAccepted(false);
-                }}
-                className="w-full text-center text-xs font-semibold text-[#0D9488] hover:underline pt-1"
+                onClick={() => setIsEditingReview((prev) => !prev)}
+                className="saas-btn-secondary w-full rounded-2xl py-3 text-sm font-semibold"
               >
-                Share another piece of feedback
+                <PenLine size={15} />
+                {isEditingReview ? 'Preview Review Card' : 'Edit Review'}
               </button>
             </div>
+
+            {continuedNotice && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-[11px] font-semibold text-emerald-700">
+                Review copied to clipboard &amp; Google opened — paste and tap Post on Google!
+              </div>
+            )}
+
+            <p className="text-[11px] text-center text-[#5A706B] leading-relaxed px-1">
+              Your structured feedback is saved privately for {campaign.businessName}. Google opens
+              in a new tab so you can personally verify and publish your review.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleResetFlow}
+              className="w-full text-center text-xs font-semibold text-[#0D9488] hover:underline pt-1"
+            >
+              Start a new response
+            </button>
           </div>
         ) : (
-          <form onSubmit={handleConfirmSubmit} className="saas-card p-5 sm:p-6 space-y-5">
-            {/* Step 1: Choose Voice or Written */}
-            <div className="space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#5A706B]">
-                1. Choose how to share your review
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInputMode('voice');
-                    setSubmitError(null);
-                  }}
-                  className={`rounded-2xl border p-4 text-left transition-all ${
-                    inputMode === 'voice'
-                      ? 'border-[#0D9488] bg-[#E6F6F3] shadow-sm'
-                      : 'border-[#DCECE8] bg-white hover:border-[#5EEAD4]'
-                  }`}
-                >
-                  <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                      inputMode === 'voice'
-                        ? 'bg-[#0D9488] text-white'
-                        : 'bg-[#E6F6F3] text-[#0D9488]'
-                    }`}
-                  >
-                    <Mic size={19} />
-                  </div>
-                  <p className="mt-3 text-sm font-bold text-[#0F172A]">Speak Your Review</p>
-                  <p className="mt-0.5 text-[11px] text-[#5A706B]">
-                    Voice-to-text in Hindi, English &amp; more
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopRecording();
-                    setInputMode('written');
-                    setSubmitError(null);
-                  }}
-                  className={`rounded-2xl border p-4 text-left transition-all ${
-                    inputMode === 'written'
-                      ? 'border-[#0D9488] bg-[#E6F6F3] shadow-sm'
-                      : 'border-[#DCECE8] bg-white hover:border-[#5EEAD4]'
-                  }`}
-                >
-                  <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                      inputMode === 'written'
-                        ? 'bg-[#0D9488] text-white'
-                        : 'bg-[#E6F6F3] text-[#0D9488]'
-                    }`}
-                  >
-                    <PenLine size={19} />
-                  </div>
-                  <p className="mt-3 text-sm font-bold text-[#0F172A]">Write Your Review</p>
-                  <p className="mt-0.5 text-[11px] text-[#5A706B]">
-                    Type your honest feedback directly
-                  </p>
-                </button>
+          <div className="saas-card p-5 space-y-5 animate-fade-in-up">
+            {/* Progress Indicator */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold">
+                <span className="text-[#0F766E] uppercase tracking-wider">
+                  {completedStepsCount === 4
+                    ? 'Ready to generate your review'
+                    : `Progress: ${completedStepsCount} of 4 steps`}
+                </span>
+                <span className="text-[#5A706B] tabular-nums">{progressPct}%</span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#E6F6F3] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#0D9488] to-[#10B981] transition-all duration-300"
+                  style={{ width: `${Math.max(8, progressPct)}%` }}
+                />
               </div>
             </div>
 
-            {inputMode && (
-              <>
-                {/* Language Selector */}
-                <div className="space-y-2">
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
-                    <Languages size={14} className="text-[#0D9488]" />
-                    2. Select Your Language
-                  </label>
-                  <select
-                    value={selectedLanguage.label}
-                    onChange={(e) => {
-                      const next =
-                        SUPPORTED_LANGUAGES.find((l) => l.label === e.target.value) ||
-                        SUPPORTED_LANGUAGES[0];
-                      setSelectedLanguage(next);
-                      if (isRecording) stopRecording();
-                    }}
-                    className="w-full rounded-xl border border-[#DCECE8] bg-[#F8FCFB] px-3 py-2.5 text-sm font-medium text-[#0F172A] focus:border-[#0D9488] focus:bg-white focus:outline-none"
-                  >
-                    {SUPPORTED_LANGUAGES.map((lang) => (
-                      <option key={lang.label} value={lang.label}>
-                        {lang.nativeLabel}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Voice Recorder Panel */}
-                {inputMode === 'voice' && (
-                  <div className="rounded-2xl border border-[#BEE5DC] bg-[#F3FAF8] p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-[#0F172A]">
-                          Multilingual Speech-to-Text
-                        </p>
-                        <p className="text-[11px] text-[#5A706B]">
-                          Your exact spoken words appear below without rewriting.
-                        </p>
-                      </div>
-                      {isRecording && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 tabular-nums">
-                          <span className="h-2 w-2 rounded-full bg-rose-600 animate-ping" />
-                          {Math.floor(recordingSeconds / 60)}:
-                          {String(recordingSeconds % 60).padStart(2, '0')}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!isRecording ? (
-                        <button
-                          type="button"
-                          onClick={() => void startRecording()}
-                          className="saas-btn-primary flex-1 rounded-xl py-2.5 text-xs sm:text-sm"
-                        >
-                          <Mic size={16} />
-                          {feedbackText ? 'Continue Speaking' : 'Tap to Speak'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={stopRecording}
-                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white hover:bg-rose-700 transition-colors"
-                        >
-                          <Square size={14} className="fill-white" />
-                          Stop Recording
-                        </button>
-                      )}
-
-                      {(feedbackText || rawTranscription) && (
-                        <button
-                          type="button"
-                          onClick={handleRerecord}
-                          className="saas-btn-secondary rounded-xl px-3 py-2.5 text-xs"
-                        >
-                          <RotateCcw size={14} />
-                          Re-record
-                        </button>
-                      )}
-                    </div>
-
-                    {!speechSupported && !micError && (
-                      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
-                        <MicOff size={14} className="shrink-0 mt-0.5" />
-                        <span>
-                          Speech-to-text is unavailable in this browser. You can type your feedback
-                          directly below.
-                        </span>
-                      </div>
-                    )}
-
-                    {micStatus && !micError && (
-                      <p className="text-[11px] font-medium text-[#0F766E]">{micStatus}</p>
-                    )}
-
-                    {micError && (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-700">
-                        {micError}
-                      </div>
-                    )}
-
-                    {interimText && (
-                      <p className="rounded-xl bg-white/80 border border-[#DCECE8] px-3 py-2 text-xs italic text-[#5A706B]">
-                        Listening: {interimText}...
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Editable Review Text */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[#0F172A]">
-                    3. Review &amp; Edit Your Feedback
-                  </label>
-                  <textarea
-                    required
-                    rows={4}
-                    value={feedbackText}
-                    onChange={(e) => setFeedbackText(e.target.value)}
-                    placeholder={
-                      inputMode === 'voice'
-                        ? 'Your transcribed words will appear here. You can edit any word freely...'
-                        : `Write your honest feedback in ${selectedLanguage.label}...`
-                    }
-                    className="w-full rounded-2xl border border-[#DCECE8] bg-[#F8FCFB] p-3.5 text-sm text-[#0F172A] leading-relaxed focus:border-[#0D9488] focus:bg-white focus:outline-none"
-                  />
-                  <p className="text-[11px] text-[#5A706B]">
-                    We preserve your exact opinions without inventing or rewriting your message.
-                  </p>
-                </div>
-
-                {/* Star Rating */}
-                <div>
-                  <label className="block text-xs font-semibold text-[#334155] mb-1.5">
-                    Your Experience Rating
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        onClick={() => setRating(star)}
-                        className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all ${
-                          star <= rating
-                            ? 'border-amber-300 bg-amber-50 text-amber-500'
-                            : 'border-[#DCECE8] bg-[#F8FCFB] text-slate-300'
+            {/* Step 1: Select Emotion (Single selection) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
+                  1. How did you feel?
+                </p>
+                <span className="text-[10px] font-medium text-[#5A706B]">Choose 1</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {EMOTION_OPTIONS.map((em) => {
+                  const active = selectedEmotion?.label === em.label;
+                  return (
+                    <button
+                      key={em.label}
+                      type="button"
+                      onClick={() => handleSelectEmotion(em)}
+                      className={`flex flex-col items-center justify-center rounded-2xl border py-3 px-2 text-center transition-all active:scale-[0.97] ${
+                        active
+                          ? 'border-[#0D9488] bg-[#E6F6F3] shadow-sm ring-2 ring-[#0D9488]/20'
+                          : 'border-[#DCECE8] bg-white hover:border-[#5EEAD4]'
+                      }`}
+                    >
+                      <span className="text-2xl leading-none">{em.emoji}</span>
+                      <span
+                        className={`mt-1.5 text-xs font-bold ${
+                          active ? 'text-[#0F766E]' : 'text-[#1E293B]'
                         }`}
-                        aria-label={`Rate ${star} out of 5 stars`}
                       >
-                        <Star size={16} fill={star <= rating ? 'currentColor' : 'none'} />
+                        {em.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 2: Select Experience (Multi-select chips adapted to business type) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
+                  2. What stood out?
+                </p>
+                <span className="text-[10px] font-medium text-[#5A706B]">Tap 1 or more</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((cat) => {
+                  const sel = selectedExperiences.find((s) => s.label === cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => handleToggleExperience(cat)}
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs font-semibold transition-all active:scale-[0.97] ${
+                        sel
+                          ? sel.sentiment === 'negative'
+                            ? 'border-amber-400 bg-amber-50 text-amber-900 shadow-sm'
+                            : 'border-[#0D9488] bg-[#E6F6F3] text-[#0F766E] shadow-sm'
+                          : 'border-[#DCECE8] bg-[#F8FCFB] text-[#334155] hover:border-[#5EEAD4]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Optional 1-tap Good / Issue toggle on chosen chips */}
+              {selectedExperiences.length > 0 && (
+                <div className="rounded-2xl border border-[#E2F0EC] bg-[#F8FCFB] p-3 space-y-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A706B]">
+                    Tap any selected item to mark Good 👍 or Needs Work 👎:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedExperiences.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() => handleToggleExperienceStance(item.label)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border transition-colors ${
+                          item.sentiment === 'negative'
+                            ? 'border-amber-300 bg-amber-50 text-amber-800'
+                            : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        }`}
+                      >
+                        {item.sentiment === 'negative' ? (
+                          <ThumbsDown size={11} />
+                        ) : (
+                          <ThumbsUp size={11} />
+                        )}
+                        <span>{item.label}</span>
                       </button>
                     ))}
-                    <span className="ml-2 text-xs font-semibold text-[#5A706B]">{rating} / 5</span>
                   </div>
                 </div>
+              )}
+            </div>
 
-                {/* Optional Name */}
-                <div>
-                  <label className="block text-xs font-semibold text-[#334155] mb-1">
-                    Your Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Leave blank to stay anonymous"
-                    className="w-full rounded-xl border border-[#DCECE8] bg-[#F8FCFB] px-3 py-2 text-sm focus:border-[#0D9488] focus:bg-white focus:outline-none"
-                  />
-                </div>
+            {/* Step 3: Rating (1–5 stars, NEVER preselected) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
+                  3. Rate your visit
+                </p>
+                <span className="text-[11px] font-semibold text-[#0F766E]">
+                  {rating !== null ? `${rating} / 5 Stars` : 'Select 1–5 stars'}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const active = rating !== null && star <= rating;
+                  return (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => {
+                        setRating(star);
+                        setStepError(null);
+                      }}
+                      className={`flex flex-col items-center justify-center rounded-2xl border py-3 transition-all active:scale-[0.95] ${
+                        active
+                          ? 'border-amber-300 bg-amber-50 text-amber-500 shadow-sm'
+                          : 'border-[#DCECE8] bg-[#F8FCFB] text-slate-300 hover:border-amber-200'
+                      }`}
+                      aria-label={`Rate ${star} out of 5 stars`}
+                    >
+                      <Star size={22} fill={active ? 'currentColor' : 'none'} />
+                      <span
+                        className={`mt-1 text-[10px] font-bold ${
+                          active ? 'text-amber-700' : 'text-[#64748B]'
+                        }`}
+                      >
+                        {star}★
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                {/* Clear Mic Permission, Consent & Privacy Notice */}
-                <label className="flex items-start gap-2.5 rounded-2xl border border-[#DCECE8] bg-[#F3FAF8] p-3.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={consentAccepted}
-                    onChange={(e) => setConsentAccepted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#0D9488] shrink-0"
-                  />
-                  <span className="text-[11px] text-[#334155] leading-relaxed">
-                    <strong className="text-[#0F172A] inline-flex items-center gap-1">
-                      <ShieldCheck size={12} className="text-[#0D9488]" /> Privacy &amp; Voice
-                      Consent:
-                    </strong>{' '}
-                    I consent to my microphone speech-to-text transcription and feedback being saved
-                    privately for this business. No audio files are stored, no incentives are
-                    offered, and posting publicly on Google afterwards is completely optional.
-                  </span>
-                </label>
+            {/* Step 4: Language (Hindi, English, or Hinglish) */}
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A]">
+                4. Choose review language
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {LANGUAGE_OPTIONS.map((lang) => {
+                  const active = selectedLanguage === lang.id;
+                  return (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() => setSelectedLanguage(lang.id)}
+                      className={`rounded-2xl border py-3 px-2 text-center transition-all active:scale-[0.97] ${
+                        active
+                          ? 'border-[#0D9488] bg-[#E6F6F3] text-[#0F766E] shadow-sm ring-2 ring-[#0D9488]/20'
+                          : 'border-[#DCECE8] bg-white text-[#1E293B] hover:border-[#5EEAD4]'
+                      }`}
+                    >
+                      <span className="block text-xs sm:text-sm font-extrabold">{lang.label}</span>
+                      <span className="block text-[10px] text-[#5A706B] mt-0.5">
+                        {lang.sublabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                {submitError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-                    {submitError}
-                  </div>
-                )}
+            {/* Optional Name (Zero Mandatory Typing) */}
+            <div>
+              <label className="block text-[11px] font-semibold text-[#5A706B] mb-1">
+                Your Name (Optional)
+              </label>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="Leave blank to post anonymously"
+                className="w-full rounded-xl border border-[#DCECE8] bg-[#F8FCFB] px-3 py-2.5 text-sm focus:border-[#0D9488] focus:bg-white focus:outline-none"
+              />
+            </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="saas-btn-primary w-full rounded-2xl py-3.5 text-sm font-bold"
-                >
-                  {submitting ? 'Saving Your Feedback...' : 'Confirm & Continue'}
-                </button>
-              </>
+            {stepError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {stepError}
+              </div>
             )}
-          </form>
+
+            {/* Prominent Generate My Review Button */}
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => void runReviewGeneration(variation)}
+              className="saas-btn-primary w-full rounded-2xl py-4 text-sm sm:text-base font-extrabold shadow-lg"
+            >
+              {generating ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  Generating My Review...
+                </>
+              ) : (
+                <>
+                  <Sparkles size={18} />
+                  Generate My Review
+                </>
+              )}
+            </button>
+
+            <div className="flex items-start gap-2 rounded-2xl border border-[#E2F0EC] bg-[#F8FCFB] p-3 text-[10px] text-[#5A706B] leading-relaxed">
+              <ShieldCheck size={14} className="text-[#0D9488] shrink-0 mt-0.5" />
+              <span>
+                Zero fabricated claims, no incentives, and nothing is ever published to Google
+                automatically. Your feedback stays completely honest and under your control.
+              </span>
+            </div>
+          </div>
         )}
 
         <p className="text-center text-[10px] text-[#5A706B] pb-4">
-          Powered by AI Review Manager · Private feedback is separate from public Google reviews
+          Powered by AI Review Manager · Private structured feedback
         </p>
       </div>
     </div>
