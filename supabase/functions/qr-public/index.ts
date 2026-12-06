@@ -4,6 +4,7 @@ import {
   analyzeReviewText,
   generateFirstPersonReviewFromSelections,
   generateSafeReviewReply,
+  sanitizeHumanReviewText,
 } from "./analyzer.ts";
 
 const corsHeaders = {
@@ -47,25 +48,29 @@ async function generateWithGeminiSecret(
 
   const langInstruction =
     input.language === "Hindi"
-      ? "Write strictly in natural Devanagari Hindi script."
+      ? "Write strictly in natural everyday Devanagari Hindi, like an Indian customer texting or leaving a quick Google review."
       : input.language === "Hinglish"
-        ? "Write strictly in natural Romanized Hinglish (conversational Hindi words mixed with English, in Latin script)."
-        : "Write strictly in natural, friendly English.";
+        ? "Write strictly in natural everyday Romanized Hinglish (simple Hindi words mixed with English in Latin script, how people casually review on Google)."
+        : "Write strictly in simple, everyday conversational English, like a real customer typing on Google Maps on their phone.";
 
-  const prompt = `Write a short, authentic first-person customer review (2 to 3 sentences, plain text only, no hashtags, no quotation marks) for "${input.businessName}" (${input.businessType || "Local Business"}).
+  const prompt = `Write a short, natural first-person Google review (2 to 3 short sentences, plain text only) for "${input.businessName}" (${input.businessType || "Local Business"}).
 
-Customer Selections (DO NOT invent anything outside these selections):
+Customer Selections (stick strictly to these facts, do NOT invent details):
 - Emotion: ${input.emotion}
 - Star Rating: ${input.rating}/5
-- Positive areas: ${posList.length > 0 ? posList.join(", ") : "None specified"}
-- Neutral areas: ${neuList.length > 0 ? neuList.join(", ") : "None specified"}
-- Needs improvement areas: ${negList.length > 0 ? negList.join(", ") : "None specified"}
+- Good points: ${posList.length > 0 ? posList.join(", ") : "None specified"}
+- Okay / average points: ${neuList.length > 0 ? neuList.join(", ") : "None specified"}
+- Needs improvement: ${negList.length > 0 ? negList.join(", ") : "None specified"}
 
-Rules:
+Strict writing style rules:
 1. ${langInstruction}
-2. Accurately reflect BOTH positive and negative areas if selected.
-3. NEVER invent specific dish names, staff names, prices, wait minutes, or events that were not provided above.
-4. Keep tone genuine and human.`;
+2. Sound completely human and casual, NOT like an AI assistant or marketing copy.
+3. NEVER use em-dashes (—), en-dashes (–), hyphens as pauses ( - ), semicolons (;), hashtags, emojis, bullet points, or quotation marks.
+4. Keep commas minimal and natural. Prefer short direct sentences instead of long comma-heavy clauses.
+5. NEVER use stiff AI phrases like "Overall", "However", "Furthermore", "truly stood out", "made my visit memorable", "fell below expectations", "needs attention", or "worth noting".
+6. NEVER include rating text like "(4/5 stars)" or "5 out of 5" in the review body.
+7. Mention both good and negative points honestly if both are present.
+8. NEVER invent dish names, staff names, wait times, prices, or events that were not listed above.`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
@@ -77,7 +82,7 @@ Rules:
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.4,
+          temperature: 0.65,
           maxOutputTokens: 220,
         },
       }),
@@ -89,7 +94,7 @@ Rules:
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  return text ? text.replace(/^["']|["']$/g, "").trim() : null;
+  return text ? sanitizeHumanReviewText(text) : null;
 }
 
 Deno.serve(async (req: Request) => {

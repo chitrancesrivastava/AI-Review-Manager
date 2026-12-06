@@ -730,192 +730,348 @@ export interface GuidedReviewGenerationInput {
   variation?: number;
 }
 
+const EXPERIENCE_LABELS_EN_SPOKEN: Record<string, string> = {
+  'Food Quality': 'food',
+  'Staff Behaviour': 'staff behaviour',
+  'Service Speed': 'service',
+  Cleanliness: 'cleanliness',
+  Ambience: 'ambience',
+  'Price & Value': 'pricing',
+  Location: 'location',
+  'Overall Experience': 'overall experience',
+  'Room Comfort': 'room comfort',
+  'Check-in Speed': 'check in',
+  'Treatment & Care': 'treatment and care',
+  'Doctor & Staff': 'doctor and staff',
+  'Waiting Time': 'waiting time',
+  'Cleanliness & Hygiene': 'cleanliness',
+  'Clinic Ambience': 'clinic ambience',
+  'Fees & Value': 'fees',
+  'Service Quality': 'service',
+  'Stylist Behaviour': 'stylist behaviour',
+  'Product / Service Quality': 'service quality',
+};
+
 const EXPERIENCE_LABELS_HI: Record<string, string> = {
-  'Food Quality': 'खाने की गुणवत्ता',
+  'Food Quality': 'खाना',
   'Staff Behaviour': 'स्टाफ का व्यवहार',
-  'Service Speed': 'सर्विस की गति',
-  Cleanliness: 'साफ-सफाई',
+  'Service Speed': 'सर्विस',
+  Cleanliness: 'साफ सफाई',
   Ambience: 'माहौल',
-  'Price & Value': 'कीमत और वैल्यू',
+  'Price & Value': 'कीमत',
   Location: 'लोकेशन',
-  'Overall Experience': 'कुल अनुभव',
-  'Room Comfort': 'कमरे का आराम',
-  'Check-in Speed': 'चेक-इन प्रक्रिया',
+  'Overall Experience': 'पूरा अनुभव',
+  'Room Comfort': 'कमरा',
+  'Check-in Speed': 'चेक इन',
   'Treatment & Care': 'इलाज और देखभाल',
-  'Doctor & Staff': 'डॉक्टर और स्टाफ का व्यवहार',
-  'Waiting Time': 'प्रतीक्षा समय',
-  'Cleanliness & Hygiene': 'साफ-सफाई और स्वच्छता',
+  'Doctor & Staff': 'डॉक्टर और स्टाफ',
+  'Waiting Time': 'इंतजार का समय',
+  'Cleanliness & Hygiene': 'साफ सफाई',
   'Clinic Ambience': 'क्लिनिक का माहौल',
-  'Fees & Value': 'फीस और वैल्यू',
-  'Service Quality': 'सर्विस की गुणवत्ता',
+  'Fees & Value': 'फीस',
+  'Service Quality': 'सर्विस',
   'Stylist Behaviour': 'स्टाइलिस्ट का व्यवहार',
-  'Product / Service Quality': 'प्रोडक्ट और सर्विस की गुणवत्ता',
+  'Product / Service Quality': 'सर्विस क्वालिटी',
 };
 
-const EMOTION_LABELS_HI: Record<string, string> = {
-  'Very Happy': 'बहुत खुश',
-  Happy: 'खुश',
-  Satisfied: 'संतुष्ट',
-  Neutral: 'सामान्य',
-  Disappointed: 'निराश',
-  Unhappy: 'असंतुष्ट',
+const EXPERIENCE_LABELS_HINGLISH_SPOKEN: Record<string, string> = {
+  'Food Quality': 'khana',
+  'Staff Behaviour': 'staff behaviour',
+  'Service Speed': 'service',
+  Cleanliness: 'safai',
+  Ambience: 'ambience',
+  'Price & Value': 'prices',
+  Location: 'location',
+  'Overall Experience': 'overall experience',
+  'Room Comfort': 'room',
+  'Check-in Speed': 'check in',
+  'Treatment & Care': 'treatment',
+  'Doctor & Staff': 'doctor aur staff',
+  'Waiting Time': 'waiting time',
+  'Cleanliness & Hygiene': 'safai aur hygiene',
+  'Clinic Ambience': 'clinic ka ambience',
+  'Fees & Value': 'fees',
+  'Service Quality': 'service',
+  'Stylist Behaviour': 'stylist ka behaviour',
+  'Product / Service Quality': 'service quality',
 };
 
-const EMOTION_LABELS_HINGLISH: Record<string, string> = {
-  'Very Happy': 'bahut khush',
-  Happy: 'kaafi khush',
-  Satisfied: 'satisfied',
-  Neutral: 'theek-thaak',
-  Disappointed: 'thoda disappointed',
-  Unhappy: 'kaafi unhappy',
-};
+/**
+ * Strips common AI-sounding punctuation (em/en dashes, spaced hyphens,
+ * semicolons, bullet artifacts, and parenthetical star counts) so reviews read
+ * like everyday human feedback written on a phone.
+ */
+export function sanitizeHumanReviewText(raw: string): string {
+  let text = raw
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\(\s*[1-5](?:\.[05])?\s*\/\s*5\s*(?:stars?|स्टार)?\s*\)/gi, '')
+    .replace(/\s*[—–]+\s*/g, ', ')
+    .replace(/\s+-\s+/g, ', ')
+    .replace(/\s*;\s*/g, '. ')
+    .replace(/\s+([,.!?\u0964])/g, '$1')
+    .replace(/,\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // Capitalize standalone sentence starts after period + space for Latin text.
+  text = text.replace(/\. ([a-z])/g, (_, ch: string) => `. ${ch.toUpperCase()}`);
+  return text;
+}
 
 export function generateFirstPersonReviewFromSelections(
   input: GuidedReviewGenerationInput
 ): string {
   const place = input.businessName.trim() || 'this place';
-  const variant = Math.abs(input.variation ?? 0) % 3;
+  const variant = Math.abs(input.variation ?? 0) % 4;
   const pos = input.experiences.filter((e) => e.sentiment === 'positive').map((e) => e.label);
   const neu = input.experiences.filter((e) => e.sentiment === 'neutral').map((e) => e.label);
   const neg = input.experiences.filter((e) => e.sentiment === 'negative').map((e) => e.label);
 
-  const lowerList = (items: string[]) => items.map((i) => i.toLowerCase());
+  const enList = (items: string[]) =>
+    items.map((i) => EXPERIENCE_LABELS_EN_SPOKEN[i] || i.toLowerCase());
+  const hinglishList = (items: string[]) =>
+    items.map((i) => EXPERIENCE_LABELS_HINGLISH_SPOKEN[i] || i.toLowerCase());
   const hiList = (items: string[]) => items.map((i) => EXPERIENCE_LABELS_HI[i] || i);
+
+  const isNegativeEmotion = input.emotion === 'Disappointed' || input.emotion === 'Unhappy';
+  const isWarmEmotion = input.emotion === 'Very Happy' || input.emotion === 'Happy';
 
   if (input.language === 'Hindi') {
     const posText = joinListNatural(hiList(pos), 'और');
     const neuText = joinListNatural(hiList(neu), 'और');
     const negText = joinListNatural(hiList(neg), 'और');
-    const emotionHi = EMOTION_LABELS_HI[input.emotion] || 'संतुष्ट';
 
-    const sentences: string[] = [];
+    const parts: string[] = [];
     if (pos.length > 0 && neg.length === 0) {
-      sentences.push(
-        variant === 1
-          ? `${place} में मेरा अनुभव शानदार रहा। यहाँ की ${posText} मुझे काफी पसंद आई।`
-          : `${place} की मेरी विज़िट बहुत अच्छी रही, खासकर ${posText} बहुत सराहनीय थी।`
-      );
+      if (variant === 0) {
+        parts.push(`${place} में बहुत अच्छा लगा। यहां ${posText} सब बढ़िया रहा।`);
+      } else if (variant === 1) {
+        parts.push(`${place} का अनुभव काफी अच्छा रहा। ${posText} मुझे बहुत पसंद आया।`);
+      } else if (variant === 2) {
+        parts.push(`${place} में अच्छा समय बीता, यहां ${posText} सच में बढ़िया लगा।`);
+      } else {
+        parts.push(`${place} जाकर अच्छा लगा। खासकर ${posText} काफी पसंद आया।`);
+      }
+      if (input.rating >= 4 || isWarmEmotion) {
+        parts.push(variant % 2 === 0 ? 'आगे भी जरूर आएंगे।' : 'दूसरों को भी आने की सलाह दूंगा।');
+      }
     } else if (pos.length > 0 && neg.length > 0) {
-      sentences.push(
-        `${place} में ${posText} अच्छी थी, लेकिन ${negText} में सुधार की ज़रूरत है।`
-      );
+      if (variant === 0) {
+        parts.push(
+          `${place} में ${posText} काफी पसंद आया, बस ${negText} में थोड़ा सुधार हो सकता है।`
+        );
+      } else if (variant === 1) {
+        parts.push(
+          `यहां ${posText} बढ़िया लगा, लेकिन ${negText} पर थोड़ा ध्यान देने की जरूरत है।`
+        );
+      } else if (variant === 2) {
+        parts.push(
+          `${place} में ${posText} अच्छा रहा। सिर्फ ${negText} वाली बात थोड़ी खटकी।`
+        );
+      } else {
+        parts.push(
+          `${posText} पसंद आया, पर ${negText} को लेकर थोड़ा सुधार किया जा सकता है।`
+        );
+      }
     } else if (neg.length > 0) {
-      sentences.push(
-        variant === 1
-          ? `${place} में मुझे ${negText} को लेकर थोड़ी असुविधा हुई और इसमें बेहतर सुधार की आवश्यकता है।`
-          : `${place} में मेरा अनुभव उम्मीद के मुताबिक नहीं रहा, विशेष रूप से ${negText} में सुधार होना चाहिए।`
-      );
+      if (variant === 0) {
+        parts.push(
+          `इस बार ${place} में अनुभव उतना अच्छा नहीं रहा। ${negText} सही नहीं लगा, इसमें सुधार होना चाहिए।`
+        );
+      } else if (variant === 1) {
+        parts.push(
+          `${place} में ${negText} से थोड़ी परेशानी हुई। उम्मीद है आगे इस पर ध्यान दिया जाएगा।`
+        );
+      } else if (variant === 2) {
+        parts.push(
+          `${place} जाकर थोड़ा निराश हुआ। ${negText} में सुधार की जरूरत है।`
+        );
+      } else {
+        parts.push(`${place} में ${negText} को लेकर अनुभव उम्मीद के हिसाब से नहीं रहा।`);
+      }
     } else if (neu.length > 0) {
-      sentences.push(`${place} में ${neuText} सामान्य रहा।`);
+      parts.push(
+        variant % 2 === 0
+          ? `${place} में ${neuText} ठीक लगा।`
+          : `${place} में अनुभव सामान्य रहा, ${neuText} ठीक ठाक लगा।`
+      );
+    } else if (isNegativeEmotion || input.rating <= 2) {
+      parts.push(`${place} में अनुभव इस बार उतना अच्छा नहीं रहा। उम्मीद है अगली बार बेहतर होगा।`);
+    } else if (isWarmEmotion || input.rating >= 4) {
+      parts.push(`${place} में बहुत अच्छा अनुभव रहा। दोबारा जरूर आएंगे।`);
     } else {
-      sentences.push(`${place} में मेरा अनुभव ${emotionHi} रहा।`);
+      parts.push(`${place} में कुल मिलाकर अनुभव ठीक रहा।`);
     }
 
     if (neu.length > 0 && (pos.length > 0 || neg.length > 0)) {
-      sentences.push(`${neuText} का अनुभव ठीक-ठाक रहा।`);
+      parts.push(`${neuText} ठीक ठाक लगा।`);
     }
 
-    if (input.rating >= 4 && neg.length === 0) {
-      sentences.push(`मैं अपने इस अनुभव से ${emotionHi} हूँ (${input.rating}/5 स्टार) और दूसरों को भी यहाँ आने की सलाह दूँगा।`);
-    } else if (neg.length > 0) {
-      sentences.push(`कुल मिलाकर मैं ${emotionHi} महसूस कर रहा हूँ (${input.rating}/5 स्टार) और उम्मीद है आगे इस पर ध्यान दिया जाएगा।`);
-    } else {
-      sentences.push(`कुल मिलाकर मेरा अनुभव ${emotionHi} रहा (${input.rating}/5 स्टार)।`);
-    }
-    return sentences.join(' ');
+    return sanitizeHumanReviewText(parts.join(' '));
   }
 
   if (input.language === 'Hinglish') {
-    const posText = joinListNatural(lowerList(pos), 'aur');
-    const neuText = joinListNatural(lowerList(neu), 'aur');
-    const negText = joinListNatural(lowerList(neg), 'aur');
-    const emotionH = EMOTION_LABELS_HINGLISH[input.emotion] || 'satisfied';
+    const posText = joinListNatural(hinglishList(pos), 'aur');
+    const neuText = joinListNatural(hinglishList(neu), 'aur');
+    const negText = joinListNatural(hinglishList(neg), 'aur');
 
-    const sentences: string[] = [];
+    const parts: string[] = [];
     if (pos.length > 0 && neg.length === 0) {
-      sentences.push(
-        variant === 1
-          ? `${place} mein mera experience bahut badhiya raha. Yahan ki ${posText} mujhe kaafi pasand aayi.`
-          : `${place} par aakar achha laga — especially ${posText} kaafi impressive thi.`
-      );
+      if (variant === 0) {
+        parts.push(`${place} kaafi achha laga. Yahan ka ${posText} sab badhiya tha.`);
+      } else if (variant === 1) {
+        parts.push(`${place} mein time achha guzra. ${posText} kaafi pasand aaya.`);
+      } else if (variant === 2) {
+        parts.push(`Bahut sahi experience raha ${place} par, ${posText} sab badhiya tha.`);
+      } else {
+        parts.push(`${place} visit karke achha laga. ${posText} sach mein kaafi achha tha.`);
+      }
+      if (input.rating >= 4 || isWarmEmotion) {
+        parts.push(variant % 2 === 0 ? 'Dobara zaroor aayenge.' : 'Definitely recommend karunga.');
+      }
     } else if (pos.length > 0 && neg.length > 0) {
-      sentences.push(
-        `${place} par ${posText} toh kaafi achhi thi, lekin ${negText} par thoda dhyan dene ki zaroorat hai.`
-      );
+      if (variant === 0) {
+        parts.push(
+          `${place} mein ${posText} toh badhiya tha, bas ${negText} thoda aur better ho sakta tha.`
+        );
+      } else if (variant === 1) {
+        parts.push(
+          `Yahan ka ${posText} pasand aaya, lekin ${negText} par thoda aur dhyan dene ki zaroorat hai.`
+        );
+      } else if (variant === 2) {
+        parts.push(
+          `${place} ka ${posText} achha hai. Bas ${negText} wala part thoda weak laga.`
+        );
+      } else {
+        parts.push(
+          `${place} par ${posText} achha raha, par ${negText} mein thoda improvement chahiye.`
+        );
+      }
     } else if (neg.length > 0) {
-      sentences.push(
-        variant === 1
-          ? `${place} mein ${negText} ko lekar mera experience utna achha nahi raha aur ismein improvement chahiye.`
-          : `${place} ki visit par mujhe ${negText} mein kami lagi, jise behtar kiya ja sakta hai.`
-      );
+      if (variant === 0) {
+        parts.push(
+          `Is baar ${place} ka experience achha nahi raha. ${negText} se thodi dikkat hui, ispar kaam karna chahiye.`
+        );
+      } else if (variant === 1) {
+        parts.push(
+          `${place} mein ${negText} ki wajah se thoda disappointed feel hua. Ummeed hai agli baar better hoga.`
+        );
+      } else if (variant === 2) {
+        parts.push(
+          `Visit itni khaas nahi rahi ${place} mein. ${negText} mein improvement ki zaroorat hai.`
+        );
+      } else {
+        parts.push(`${place} mein ${negText} utna sahi nahi laga, thoda better hona chahiye.`);
+      }
     } else if (neu.length > 0) {
-      sentences.push(`${place} par ${neuText} ka experience average aur theek-thaak raha.`);
+      parts.push(
+        variant % 2 === 0
+          ? `${place} par ${neuText} theek laga.`
+          : `${place} mein experience average raha, ${neuText} theek tha.`
+      );
+    } else if (isNegativeEmotion || input.rating <= 2) {
+      parts.push(`Is baar ${place} ka experience kuch khaas nahi raha. Agli baar better ki ummeed hai.`);
+    } else if (isWarmEmotion || input.rating >= 4) {
+      parts.push(`${place} mein kaafi achha experience raha. Dobara zaroor visit karunga.`);
     } else {
-      sentences.push(`${place} par mera visit overall ${emotionH} raha.`);
+      parts.push(`${place} par visit theek tha.`);
     }
 
     if (neu.length > 0 && (pos.length > 0 || neg.length > 0)) {
-      sentences.push(`${neuText} theek-thaak rahi.`);
+      parts.push(`${neuText} average raha.`);
     }
 
-    if (input.rating >= 4 && neg.length === 0) {
-      sentences.push(`Overall main ${emotionH} hoon (${input.rating}/5 stars) aur zaroor recommend karunga.`);
-    } else if (neg.length > 0) {
-      sentences.push(`Overall main ${emotionH} feel kar raha hoon (${input.rating}/5 stars) — ummeed hai agli baar yeh points aur better honge.`);
-    } else {
-      sentences.push(`Kul milakar mera experience ${emotionH} raha (${input.rating}/5 stars).`);
-    }
-    return sentences.join(' ');
+    return sanitizeHumanReviewText(parts.join(' '));
   }
 
   // English
-  const posText = joinListNatural(lowerList(pos), 'and');
-  const neuText = joinListNatural(lowerList(neu), 'and');
-  const negText = joinListNatural(lowerList(neg), 'and');
-  const emotionLower = input.emotion.toLowerCase();
+  const posText = joinListNatural(enList(pos), 'and');
+  const neuText = joinListNatural(enList(neu), 'and');
+  const negText = joinListNatural(enList(neg), 'and');
 
-  const sentences: string[] = [];
+  const parts: string[] = [];
   if (pos.length > 0 && neg.length === 0) {
-    sentences.push(
-      variant === 1
-        ? `I really enjoyed visiting ${place}. The ${posText} stood out and made my visit memorable.`
-        : variant === 2
-          ? `Had a lovely experience at ${place}, especially appreciating the ${posText}.`
-          : `My experience at ${place} was wonderful — the ${posText} truly stood out.`
-    );
+    if (variant === 0) {
+      parts.push(`Visited ${place} recently and really liked the ${posText}.`);
+    } else if (variant === 1) {
+      parts.push(`Had a great time at ${place}. Really happy with the ${posText}.`);
+    } else if (variant === 2) {
+      parts.push(`Loved my visit to ${place}. The ${posText} made it a really good stop.`);
+    } else {
+      parts.push(`Stopped by ${place} and had a lovely time, especially with the ${posText}.`);
+    }
+
+    if (input.rating >= 5 || input.emotion === 'Very Happy') {
+      parts.push(variant % 2 === 0 ? 'Will definitely come back.' : 'Happy to recommend it.');
+    } else if (input.rating >= 4 || input.emotion === 'Happy') {
+      parts.push(variant % 2 === 0 ? 'Would visit again.' : 'Worth checking out.');
+    }
   } else if (pos.length > 0 && neg.length > 0) {
-    sentences.push(
-      variant === 1
-        ? `The ${posText} at ${place} was impressive, though the ${negText} could be improved.`
-        : `I really appreciated the ${posText} at ${place}, however the ${negText} fell short and needs attention.`
-    );
+    if (variant === 0) {
+      parts.push(
+        `The ${posText} at ${place} turned out really good. Just felt the ${negText} could be better.`
+      );
+    } else if (variant === 1) {
+      parts.push(
+        `Liked the ${posText} at ${place}, though the ${negText} felt a bit off.`
+      );
+    } else if (variant === 2) {
+      parts.push(
+        `Had a mixed visit to ${place}. Loved the ${posText} while the ${negText} definitely needs some work.`
+      );
+    } else {
+      parts.push(
+        `Really liked the ${posText} at ${place}. Only downside was the ${negText} which could use a little care.`
+      );
+    }
   } else if (neg.length > 0) {
-    sentences.push(
-      variant === 1
-        ? `During my visit to ${place}, I felt the ${negText} fell below expectations and needs improvement.`
-        : `My experience at ${place} was underwhelming, particularly regarding ${negText} which needs attention.`
-    );
+    if (variant === 0) {
+      parts.push(
+        `Not a great visit to ${place} this time. The ${negText} really let things down.`
+      );
+    } else if (variant === 1) {
+      parts.push(
+        `Left ${place} feeling a bit disappointed with the ${negText}. Hope they sort it out soon.`
+      );
+    } else if (variant === 2) {
+      parts.push(
+        `Did not have the best experience at ${place} because of the ${negText}. Needs improvement.`
+      );
+    } else {
+      parts.push(
+        `The ${negText} at ${place} was below par during my visit and really could be better.`
+      );
+    }
   } else if (neu.length > 0) {
-    sentences.push(`My visit to ${place} felt fairly average regarding ${neuText}.`);
+    parts.push(
+      variant % 2 === 0
+        ? `Stopped by ${place} recently and the ${neuText} felt okay.`
+        : `Visited ${place} and felt the ${neuText} was just alright.`
+    );
+  } else if (isNegativeEmotion || input.rating <= 2) {
+    parts.push(
+      variant % 2 === 0
+        ? `Left ${place} disappointed this time. Hope things get better.`
+        : `Did not have a great visit to ${place}.`
+    );
+  } else if (isWarmEmotion || input.rating >= 4) {
+    parts.push(
+      variant % 2 === 0
+        ? `Had a really nice time at ${place}. Would gladly come back.`
+        : `Really liked visiting ${place}. Good experience all around.`
+    );
   } else {
-    sentences.push(`I visited ${place} and left feeling ${emotionLower} overall.`);
+    parts.push(`Stopped by ${place} recently and had an okay visit.`);
   }
 
   if (neu.length > 0 && (pos.length > 0 || neg.length > 0)) {
-    sentences.push(`The ${neuText} felt fairly neutral overall.`);
+    parts.push(
+      variant % 2 === 0
+        ? `The ${neuText} felt pretty average.`
+        : `Found the ${neuText} okay too.`
+    );
   }
 
-  if (input.rating >= 4 && neg.length === 0) {
-    sentences.push(
-      `Overall I feel ${emotionLower} (${input.rating}/5 stars) and would gladly recommend ${place}.`
-    );
-  } else if (neg.length > 0) {
-    sentences.push(
-      `Overall I left feeling ${emotionLower} (${input.rating}/5 stars), and improving these areas would make future visits much better.`
-    );
-  } else {
-    sentences.push(`Overall I feel ${emotionLower} with my ${input.rating}/5 star experience.`);
-  }
-
-  return sentences.join(' ');
+  return sanitizeHumanReviewText(parts.join(' '));
 }
